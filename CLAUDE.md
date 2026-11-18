@@ -28,7 +28,7 @@ npm run check     # syntax-checks every api/*.js, js/*.js and js/i18n/*.js, then
 npm run compile   # compiles golsz-app.jsx into js/app.js and js/i18n/{fr,es,el}.js
 ```
 
-`npm run check` is the gate before any push. As of 2026-11-18 it runs **148 plain-Node `.cjs` suites, 8,552
+`npm run check` is the gate before any push. As of 2026-11-18 it runs **150 plain-Node `.cjs` suites, 8,679
 assertions** (`node tests/run-all.cjs` prints the current count), no framework — `tests/run-all.cjs` discovers anything matching `test_*.cjs`. Many suites lift
 real expressions out of the source and `eval` them, so they fail when the source changes rather than when a
 mock does. There is no linter.
@@ -1769,10 +1769,60 @@ project, not a from-scratch bootstrap script. The real tables:
   absent in live mode and present after it.
 - **What it does NOT prove.** Every base policy and base function in the stand-in is marked ASSUMED, NOT
   INTROSPECTED: it is written from this file's descriptions, not read from the live database, so a test that
-  passes because of one proves the assumption, not production, until job 250's read-only live probe (t6)
-  confirms them. Also outside it: PostgREST itself (URL filters, `Prefer` headers, column selection), Supabase
-  Auth and the Storage API (only their tables are stood in), `pg_net` sending anything, Realtime, the Admin API
-  calls in `api/*.js`, and anything the live database holds that this file does not record.
+  passes because of one proves the assumption, not production, until the owner runs the read-only live probe
+  (`supabase-probe-data-ownership.sql`, next section) and it reads PASS. Also outside it: PostgREST itself (URL
+  filters, `Prefer` headers, column selection), Supabase Auth and the Storage API (only their tables are stood
+  in), `pg_net` sending anything, Realtime, the Admin API calls in `api/*.js`, and anything the live database
+  holds that this file does not record.
+
+### An athlete's data stays theirs (AVA job 250)
+
+The brief: signed in as one athlete, a direct attempt to read or edit another's plan, Scout history or profile is
+refused; no one can give themselves a paid plan or admin rights; an athlete can delete their account from Settings
+and their data goes. Each is proven in the test database, and two tools carry the proof to production.
+
+- **Proven in the test database (PGlite, `tests/_pg.cjs`, above), live state and with pending migrations:**
+  `test_rls_athlete_isolation.cjs` (A and anon against B's rows in 41 owned tables/views, parent links, the shared
+  Passport), `test_no_self_promotion.cjs` (31 protected profiles columns, sign-up metadata, INSERT/DELETE around
+  the trigger, every SECURITY DEFINER function a client may call, the moderator rule, api/scout.js's writers),
+  `test_account_erasure_in_postgres.cjs` (nothing of a deleted account outside a reasoned keep-list, B untouched).
+  In a browser: Settings' delete (`drive=deleteaccount`, recorded 2026-11-18, AI_HANDOFF.md).
+- **Two gaps found, fixed by migrations NOT YET APPLIED (2026-11-18):** 167 (no INSERT/DELETE on profiles for
+  anon/authenticated: delete-then-insert of a promoted profile) and 168 (account deletion also deletes the
+  athlete's private events). Run 167, then 168 (OWNER-RUNBOOK.md section 9). **166 was withdrawn and must never
+  run** (it would have reopened the athlete side of a pending parent link).
+- **The live probe: `supabase-probe-data-ownership.sql`.** One read-only SELECT over the catalogs, pasted into the
+  SQL Editor; one row per check (area, check_name, PASS/FAIL, evidence), 191 rows in the test database. Areas:
+  `rls` (each of t2's 41 relations, plus any other owned table live has), `base policy` (each policy the stand-in
+  ASSUMES compared with live, the live text printed in full; every policy on those five base tables; the live
+  `is_parent_of()`; `on_auth_user_created`), `profile guard` (the trigger enabled BEFORE UPDATE, its self-editable
+  list, the default-deny loop and the plan rule, each of t3's 31 protected columns, live columns the repo does not
+  know), `foreign key` (all 50 to profiles/auth.users with the ON DELETE action t4 proved, plus unknown ones),
+  `definer` (every SECURITY DEFINER function anon/authenticated may EXECUTE must be on t3's reviewed list, admin
+  ones must check `is_admin`; the four service-only ones callable by neither), `migration` (166 not run, 167, 168).
+  `tests/test_probe_data_ownership.cjs`: one statement, no write/DDL/GRANT/set_config outside comments and literals
+  (the scanner catches each in a mutant), run inside a READ ONLY transaction; its lists equal t2's `catalog()`, t3's
+  `SELF_EDITABLE`/`CALLABLE`/`SERVICE_ONLY` (lifted from those suites) and the test database's foreign keys; all
+  PASS with every migration; in the live state it FAILs exactly the 167 and 168 rows (the union of the three suites'
+  `PENDING_FIXES`) and all PASS after `applyPending()`; eight deliberate breakages (RLS off, trigger off, a granted
+  service-only function, an open policy, a changed base policy, INSERT granted, a changed ON DELETE, a withdrawn-166
+  policy) FAIL exactly their rows. A FAIL in `base policy` or `foreign key` on live means the stand-in is wrong:
+  copy the printed live text into `tests/fixtures/supabase-stand-in.sql` and rerun the suites.
+- **The live tool: `tools/check-live-isolation.cjs`.** Signs in to the live project as two throwaway athletes
+  (`GOLSZ_ISOLATION_A_EMAIL`/`_A_PASSWORD`, `GOLSZ_ISOLATION_B_EMAIL`/`_B_PASSWORD`; values never printed, refuses
+  to start without all four) with the public anon key and address from `js/app.js`. As A: read and PATCH B's
+  `pathway_plan`, `scout_history` and `profiles` (the PATCH writes the value B already has), and PATCH A's own plan
+  to elite and is_admin to true; then B's rows must be unchanged. A table with no row of B's FAILs as vacuous. Every
+  request is filtered to A's or B's id; both sessions are signed out. `--dry-run` runs the same code against a
+  local stub (127.0.0.1, RLS as production has it). `tests/test_check_live_isolation.cjs`: the dry run prints 11
+  PASS lines; a stub that leaks one rule (`read:`, `patch:`, `promote:`) makes exactly that line FAIL; a wrong
+  password is refused naming the variables, never the value; the CLI refuses without both logins before any
+  network; nothing printed holds a stub token or password.
+- **UNVERIFIED until the owner runs them:** the probe and the live tool against production (neither has been run
+  on live; this sandbox has no credentials and reaches no Supabase host), so the stand-in's base policies, base
+  foreign keys and the pre-004 `is_parent_of()` are still ASSUMED; migrations 167 and 168 on live; PostgREST,
+  Supabase Auth and Storage behaviour (the tool exercises PostgREST and Auth only once it runs live); the Admin
+  API's removal of sessions and identities on delete.
 
 ## Current state
 

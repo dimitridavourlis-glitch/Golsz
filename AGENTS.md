@@ -128,6 +128,14 @@ node tests/test_<name>.cjs     # one suite
   from api/_erasure.js, `admin_delete_profile_data`, the auth.users delete) and shows no row still names A outside
   its keep-list and every row of B's is unchanged. Migration 168 (NOT YET APPLIED) also deletes A's private events:
   `events.created_by` is ON DELETE SET NULL, so saved opportunities outlived the account.
+  Live checks (owner runs them, neither run yet): `supabase-probe-data-ownership.sql` (one read-only SELECT for the
+  SQL Editor, PASS/FAIL per check: RLS on t2's 41 relations, the stand-in's ASSUMED base policies vs live printed in
+  full, the profile guard and t3's 31 protected columns, the 50 foreign keys' ON DELETE, SECURITY DEFINER EXECUTE
+  grants, 166 not run, 167 and 168 applied; suite `test_probe_data_ownership.cjs`: all PASS with every migration,
+  only the 167/168 rows FAIL in the live state). `tools/check-live-isolation.cjs`: two throwaway athletes from
+  `GOLSZ_ISOLATION_{A,B}_{EMAIL,PASSWORD}` (values never printed), A reads/patches B's pathway_plan, scout_history,
+  profiles and self-patches plan/is_admin via PostgREST; `--dry-run` uses a local stub (suite
+  `test_check_live_isolation.cjs`). Order: OWNER-RUNBOOK.md section 9. CLAUDE.md § An athlete's data stays theirs.
 - Full detail: CLAUDE.md § What this is; § Commands; § Architecture > `supabase-schema.sql`.
 
 ## APIs

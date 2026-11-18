@@ -90,3 +90,27 @@ f. **Optional: prove the roles.** Make a throwaway second admin (it starts as a 
 
 New admins are moderators. To create an owner from the SQL Editor:
 `update profiles set is_admin = true, admin_role = 'owner' where id = '<uuid>';`
+
+## 9. Prove an athlete's data stays theirs on the live database (AVA job 250)
+
+The rules were proven in a test copy of the database. These three steps check that production behaves the same,
+and close the two gaps the tests found. Do them in this order, after job 250 is on `main`.
+
+a. **Run the probe.** Paste all of `supabase-probe-data-ownership.sql` into the SQL Editor and run it. It only
+   reads. It returns one row per check with PASS or FAIL and the evidence. Today expect exactly two FAILs: the
+   rows `167 applied ...` and `168 applied ...`. Any other FAIL: send the row's evidence to the next agent
+   session (it prints the live policy or key so the test copy can be corrected); do not change the database
+   yourself.
+b. **Apply 167, then 168** in the SQL Editor (`supabase-migration-167-no-self-promotion.sql`, then
+   `supabase-migration-168-complete-erasure.sql`). Each header has a check to run before, a check to run after,
+   and the rollback. **Never run a migration 166:** it was withdrawn (it would have reopened a pending parent
+   link). Then run the probe again: every row should read PASS, including `166 (withdrawn) has not run`.
+c. **Run the live check.** Make two throwaway athlete accounts on golsz.com (not admins, not linked to each
+   other). As the second one, build a plan and ask Scout one question, so it has rows to protect. Then, in a
+   terminal in the project folder, set the four variables (their values stay on your machine; the tool never
+   prints them) and run the tool:
+   `GOLSZ_ISOLATION_A_EMAIL=... GOLSZ_ISOLATION_A_PASSWORD=... GOLSZ_ISOLATION_B_EMAIL=... GOLSZ_ISOLATION_B_PASSWORD=... node tools/check-live-isolation.cjs`
+   Every line should read PASS. It only touches those two accounts and signs both out at the end. A FAIL saying
+   "A WAS PROMOTED" means the first account got a plan or admin it should not have: reset it with
+   `update profiles set plan = 'free', is_admin = false where id = '<id of account A>';` and tell the next session.
+   Delete both accounts from Settings afterwards.

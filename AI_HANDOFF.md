@@ -5,27 +5,33 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-Claude Code (AVA job 250, t5 attempt 2: delete my account from Settings, in a browser), 2026-11-18. t1-t4 the same day.
+Claude Code (AVA job 250, t6: the live probe and the live isolation tool), 2026-11-18. t1-t5 the same day.
 Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
 
 ## Current Branch
 `ava/250-an-athlete-s-data-stays-theirs` (AVA commits each step, then merges). Branched from fc303bb (main, job 216).
 
 ## Last Completed Work
-- Job 250 t5. `tools/preview-onboarding.cjs` answers `/api/delete-account` with the REAL handler against its store
-  (storage list/delete, `like.` cache deletes, `admin_delete_profile_data`, auth admin delete as a cascade by id) and
-  has `drive=deleteaccount` (+ `&billing=active`, `&fail=delete`); the drive continues across the app's own reload via
-  sessionStorage. Runner PAGES end with the three delete pages. CLAUDE.md "Delete my account from Settings" has details.
-- App fixes (golsz-app.jsx, compiled): `deletingRef` stops a synchronous double tap sending two requests; busy label
-  `settings_delete_busy` ("Deleting…", was "Saving…"); failure line is `role=alert`, translated
-  `settings_delete_failed` (was the server's English); the warning names what is lost (Passport, results, goal and plan,
-  Scout chats, messages, posts, photos) in en/fr/es/el; the warning and alert line are `C.limeText` (light
-  `--warn-text` was 2.75:1 on the amber wash; now 5.23:1, dark 8.51:1); success calls the plain `sb.auth.signOut()`.
-  Attempt 1 used `scope: "local"`, justified by a false reading of supabase-js: 2.111.0's `_signOut` POSTs
-  `/logout?scope=<scope>` for every scope and, except `others`, removes the stored session whatever it answers.
-- `tests/test_preview_onboarding.cjs` 232 (+26): starting store, the real handler's 409/502/200 against it, other
-  athlete's rows kept, no re-sign-in after delete, the selectors and app text the drive uses, the ref, sign-out only
-  after a successful delete, and the two lines' contrast in both themes (new shared helper `tests/_contrast.cjs`).
+- Job 250 t6. `supabase-probe-data-ownership.sql`: one read-only SELECT for the SQL Editor, one row per check
+  (area, check_name, PASS/FAIL, evidence): RLS on t2's 41 relations + any other owned table; the stand-in's ASSUMED
+  base policies vs live (live text printed in full), every policy on the five base tables, live `is_parent_of()`,
+  `on_auth_user_created`; the profile guard (trigger, self-editable list, default-deny loop, t3's 31 protected
+  columns, unknown live columns); 50 foreign keys' ON DELETE + unknown ones; SECURITY DEFINER EXECUTE grants vs t3's
+  reviewed list and the 4 service-only functions; 166 not run, 167 and 168 applied. Suite
+  `tests/test_probe_data_ownership.cjs` 28: one statement, no write/DDL/GRANT/set_config (scanner proven on 4
+  mutants), runs in a READ ONLY transaction; lists equal t2's catalog(), t3's SELF_EDITABLE/CALLABLE/SERVICE_ONLY
+  (lifted) and the test DB's FKs; full: 191 rows all PASS; live state: FAIL only the 167 and 168 rows (= the three
+  suites' PENDING_FIXES), all PASS after applyPending(); 8 deliberate breakages FAIL exactly their rows.
+- `tools/check-live-isolation.cjs` (+ `tests/test_check_live_isolation.cjs` 66): two throwaway athletes from
+  `GOLSZ_ISOLATION_{A,B}_{EMAIL,PASSWORD}` (values never printed; refuses without all four, before any network),
+  anon key and URL from js/app.js; as A reads and PATCHes B's pathway_plan/scout_history/profiles (B's own value),
+  self-PATCHes plan/is_admin, then checks B's rows unchanged; vacuous (B has no row) is FAIL; signs both out.
+  `--dry-run` against a local stub: 11 PASS; each of 8 leaks in the stub makes exactly its line FAIL.
+- Docs: CLAUDE.md § "An athlete's data stays theirs", AGENTS.md summary, OWNER-RUNBOOK.md section 9, CHANGELOG.md.
+- Job 250 t5 (Settings' delete in a browser): the preview answers `/api/delete-account` with the REAL handler,
+  `drive=deleteaccount` (+ `&billing=active`, `&fail=delete`); app fixes `deletingRef`, "Deleting…", translated
+  role=alert failure line, the warning names what is lost, `C.limeText` contrast, plain `sb.auth.signOut()`;
+  `test_preview_onboarding.cjs` 232. Details: CLAUDE.md "Delete my account from Settings".
 - **Recorded run 2026-11-18, attempt 2** (`tools/run-onboarding-chrome.cjs --no-sandbox --chrome <playwright
   headless_shell 1194>`, one server + fresh profile per width/theme, pages `deleteaccount&billing=active`,
   `deleteaccount&fail=delete`, `deleteaccount`, in that order; all four in one `$AVA_RUN` call, 15 s; run three times,
@@ -48,13 +54,13 @@ Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
   337 + migration 167; t2 `test_rls_athlete_isolation.cjs` 639; t1 `tests/_pg.cjs` (PGlite).
 
 ## Current Work
-Job 250 t1-t5 done. Next: t6 (read-only live probe of the stand-in's ASSUMED base policies and FKs).
+Job 250 t1-t6 done (build steps). Next: AVA's security review, regression run and final verification.
 
 ## Remaining Tasks
-- Job 250: t6. Until it runs, a rule test that passes because of a stand-in base policy proves the assumption,
-  not production (profiles_self, athletes_rw, scout_history_read/_insert, parent_links_read, clubs_read, the
-  pre-004 is_parent_of(), on_auth_user_created, FK on-delete behaviour of the base tables).
-- OWNER: run migrations 167 and 168 (after this job merges; header has pre/post checks and rollback); migration 165 NOT YET
+- OWNER (OWNER-RUNBOOK.md section 9, after this job merges): run the probe (expect only the 167/168 rows FAIL),
+  apply 167 then 168 (never a 166), probe again (all PASS), then `tools/check-live-isolation.cjs` with two
+  throwaway athletes. Until then the stand-in's base policies/FKs/pre-004 is_parent_of() stay ASSUMED.
+- OWNER: migration 165 NOT YET
   APPLIED; one real Basic purchase; LEGAL-REVIEW-BRIEF.md; admin MFA; Vercel Pro; PITR drill; portal plan
   switching; uptime probe; the daily check-in right after "Build my plan".
 - Job 216, later: the card on a chat reopened from History; this week's other steps by name on Home (product
@@ -74,8 +80,8 @@ Job 250 t1-t5 done. Next: t6 (read-only live probe of the stand-in's ASSUMED bas
   plumbing and the undocumented base policies are written down, each marked ASSUMED.
 
 ## Latest Test / Build Status
-2026-11-18 (t5 attempt 2), through `$AVA_RUN`, on the final tree: `npm run --silent check` exit 0, 148/148 suites,
-8,585 assertions; `compiled_artifact` 17/17, `preview_onboarding` 232/232. No network call.
+2026-11-18 (t6), through `$AVA_RUN`: `npm run --silent check` exit 0, 150/150 suites, 8,679 assertions;
+`probe_data_ownership` 28/28, `check_live_isolation` 66/66. No network call (the live tool's stub is 127.0.0.1).
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
@@ -84,11 +90,13 @@ Job 250 t1-t5 done. Next: t6 (read-only live probe of the stand-in's ASSUMED bas
   real phone; Safari, Firefox, Google Chrome; a screen reader; web fonts.
 - Job 250 t5: `api/delete-account.js`'s `logError` puts the athlete's id in `error_log.detail`; on a failed
   delete that row outlives the account (preview prints `errorLogRows`). Not fixed in t5: left for the security review.
-- UNVERIFIED (job 250): the real Supabase Auth/Storage APIs behind /api/delete-account (t5 used the store); the
-  stand-in's base policies and FKs against live (t6); PostgREST, Auth, Storage, pg_net; migrations 167, 168 on live.
+- UNVERIFIED (job 250): the probe and check-live-isolation.cjs have NOT been run on live (no credentials or
+  Supabase access here), so the stand-in's base policies and FKs are still ASSUMED; the real Supabase Auth/Storage
+  APIs behind /api/delete-account (t5 used the store); PostgREST, pg_net; migrations 167, 168 on live.
 
 ## Next Recommended Action
-Job 250 t6: the read-only live probe.
+Owner: OWNER-RUNBOOK.md section 9 (probe, 167, 168, probe, live check). If the probe FAILs a `base policy` or
+`foreign key` row, correct tests/fixtures/supabase-stand-in.sql from its evidence and rerun the suites.
 
 ---
 _How to update: overwrite the sections above (do not append a log); put the agent name

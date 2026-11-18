@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-18
+
+- Your plan, your Scout chats and your profile are yours alone: we now check, on every change to the app, that one athlete can't read or edit another athlete's records, and that no one can give themselves a paid plan or admin rights by editing their own profile.
+- Deleting your account from Settings now tells you exactly what will be removed (your Passport, results, goal and plan, Scout chats, messages, posts and photos), says "Deleting…" while it works, and a quick double tap no longer sends the request twice.
+- If deleting your account fails, you now see a clear message in your own language and can try again.
+- Deleting your account now also removes the opportunities you saved for yourself; this last part reaches the live site once its database update has been applied.
+
 ## 2026-11-14
 
 - Ask Scout "What should I do today?" and its answer now comes from your own plan: it names the same steps due today and the same count for this week that Home shows, with a "From your plan" card under the answer.
