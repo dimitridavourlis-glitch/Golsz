@@ -14,8 +14,8 @@
 //  4. A failed storage LISTING returned silently, so photos could be left
 //     behind with no record anywhere.
 //
-// The module has no imports, so the real handler is require()d directly,
-// with fetch mocked. Nothing here is a copy of the logic.
+// The real handler (and the api/_erasure.js it imports) is require()d
+// directly, with fetch mocked. Nothing here is a copy of the logic.
 
 const path = require("path");
 const REPO = path.join(__dirname, "..");
@@ -208,6 +208,24 @@ function reset() {
   r = await del();
   ck("a failed LIST is logged, per bucket", r.errorLogs.filter((m) => /Storage files were NOT deleted/.test(m)).length, 2);
   ck("...and the account is still deleted", [r.status, r.authDeletes], [200, [USER]]);
+
+  // Files are rows in storage.objects that only the Storage API may remove,
+  // so tests/test_account_erasure_in_postgres.cjs cannot: it leaves them to
+  // this check.
+  console.log("\n-- 5. storage: both photo buckets are listed and emptied --");
+  reset();
+  r = await del();
+  const storage = r.calls.filter((c) => c.url.includes("/storage/v1/object/"))
+    .map((c) => `${c.method} ${c.url.split("/storage/v1/object/")[1]} ${JSON.stringify(c.body)}`);
+  ck("the user's folder is listed, then its files deleted, in avatars and in post-images", storage, [
+    `POST list/avatars {"prefix":"${USER}","limit":1000}`,
+    `DELETE avatars {"prefixes":["${USER}/photo.jpg"]}`,
+    `POST list/post-images {"prefix":"${USER}","limit":1000}`,
+    `DELETE post-images {"prefixes":["${USER}/photo.jpg"]}`,
+  ]);
+  const lastStorage = r.calls.reduce((k, c, i) => (c.url.includes("/storage/v1/object/") ? i : k), -1);
+  ck("...before the auth user is deleted",
+     lastStorage >= 0 && lastStorage < r.idx((c) => c.method === "DELETE" && c.url.includes("/auth/v1/admin/users/")), true);
 
   console.log("\n-- managed children --");
   reset();

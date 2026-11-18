@@ -123,6 +123,10 @@ node tests/test_<name>.cjs     # one suite
   claim, that every SECURITY DEFINER function a client may call is on `CALLABLE` with a reason, that a moderator
   cannot touch owner-only columns, and that api/scout.js's profile writers drop protected keys. Migration 167
   (NOT YET APPLIED) revokes INSERT/DELETE on profiles from client roles: delete-then-insert bypassed the trigger.
+  `tests/test_account_erasure_in_postgres.cjs` deletes athlete A the way api/delete-account.js does (cache patterns
+  from api/_erasure.js, `admin_delete_profile_data`, the auth.users delete) and shows no row still names A outside
+  its keep-list and every row of B's is unchanged. Migration 168 (NOT YET APPLIED) also deletes A's private events:
+  `events.created_by` is ON DELETE SET NULL, so saved opportunities outlived the account.
 - Full detail: CLAUDE.md § What this is; § Commands; § Architecture > `supabase-schema.sql`.
 
 ## APIs

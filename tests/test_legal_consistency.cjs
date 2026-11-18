@@ -47,7 +47,7 @@ for (const stale of [
 ]) {
   ck(`privacy does not say "${stale}"`, PRIVACY.includes(stale), false);
 }
-ck("privacy is dated 9 October 2026", PRIVACY.includes("Last updated: 9 October 2026"), true);
+ck("privacy is dated 18 November 2026", PRIVACY.includes("Last updated: 18 November 2026"), true);
 
 console.log("\n-- privacy.html discloses what the product actually does --");
 for (const [label, re] of [

@@ -28,7 +28,7 @@ npm run check     # syntax-checks every api/*.js, js/*.js and js/i18n/*.js, then
 npm run compile   # compiles golsz-app.jsx into js/app.js and js/i18n/{fr,es,el}.js
 ```
 
-`npm run check` is the gate before any push. As of 2026-11-18 it runs **147 plain-Node `.cjs` suites, 8,517
+`npm run check` is the gate before any push. As of 2026-11-18 it runs **148 plain-Node `.cjs` suites, 8,552
 assertions** (`node tests/run-all.cjs` prints the current count), no framework — `tests/run-all.cjs` discovers anything matching `test_*.cjs`. Many suites lift
 real expressions out of the source and `eval` them, so they fail when the source changes rather than when a
 mock does. There is no linter.
@@ -1713,6 +1713,27 @@ project, not a from-scratch bootstrap script. The real tables:
   grants let A delete their athletes and profiles rows and insert a profile with plan elite and is_admin true in
   one transaction. 167 revokes INSERT and DELETE on profiles from anon and authenticated (nothing legitimate uses
   them); the live run prints it under "open on live" until it runs.
+- **Deleting an account leaves nothing of it behind: `tests/test_account_erasure_in_postgres.cjs` (job 250 t4).**
+  Both modes. Seeds athletes A and B (and C as the other party) in every public table with a uuid column referencing
+  profiles(id)/auth.users(id) or named user_id, athlete_id, author_id, sender_id, recipient_id, follower_id, followed_id,
+  parent_id, reporter_id, admin_id or target_id (40 today): A's row, B's row, and for a table naming two people one row
+  per column with A there and B in the rest (B messaged A, B reported A, ...); plus both scout_response_cache key shapes
+  for each and A's/B's files in storage.objects. Then, as service_role and in api/delete-account.js's order: the cache
+  deletes (patterns captured from the real `deleteScoutReplyCache`), `admin_delete_profile_data(A)`, the auth.users
+  delete. Asserts: no row of any public table or auth.users still holds A's id outside `KEPT_NAMING_A`, no row of A's
+  survives with A's id nulled outside `KEPT_DEIDENTIFIED` (each entry quotes the privacy.html line that keeps it), every
+  row of B's (naming B, not A) is still there unchanged, and a message B sent to A is deleted with A. **Decisions:**
+  kept naming A: `admin_action_log.target_id` (the log of admin actions on the account) and `content_reports.target_id`
+  (reports others made about the profile); kept with A's id nulled: error_log, moderation_queue (author and resolver),
+  admin_action_log.admin_id, the reviewer columns of moderation_appeals/verification_requests, and a PUBLIC event's
+  created_by. Reports A made and appeals A filed CASCADE (deleted); privacy.html said they were kept de-identified and
+  now says they are deleted (18 November 2026). Messages cascade on both sender and recipient, so B's message to A goes
+  too; privacy.html now says "the ones you sent and the ones sent to you". Files are not removed by SQL: the suite
+  shows A's storage.objects rows are still there after the SQL steps, and `test_delete_account.cjs` asserts the handler
+  lists and deletes A's folder in avatars and post-images before the auth delete. **Found:** A's private events
+  (`events.created_by` ON DELETE SET NULL) outlived the account; migration 168 (NOT YET APPLIED) adds their delete to
+  `admin_delete_profile_data()`, which both delete paths call. Not covered: rows that name A only inside free text
+  someone else wrote, and the Admin API's own removal of auth sessions and identities (the stand-in has no such tables).
 - **What it proves:** the schema's own SQL (RLS policies, `protect_profile_columns()` and other triggers,
   `security definer` functions, grants and revokes) behaves as written when Postgres runs it under the API roles.
   `tests/test_schema_in_postgres.cjs` shows the harness is honest: RLS on a real table hides user B's rows from
@@ -1747,6 +1768,12 @@ Feed/Discover/Passport's Message buttons no longer gate on `following`/`followed
 you add another place that surfaces a Message button, it doesn't need any follow-status check either.
 
 **Not yet built / known gaps:**
+- **Migration 168 (account deletion also deletes the athlete's private events, AVA job 250 t4) is NOT YET APPLIED
+  (2026-11-18).** The one leftover live has today: `events.created_by` is ON DELETE SET NULL, so a deleted athlete's
+  saved opportunities (private events) stay in the table with no owner, against privacy.html's "your planning data"
+  is deleted. `tests/test_account_erasure_in_postgres.cjs` prints it on its live run ("leftovers on live:
+  events.created_by ... fixed by migration 168"). Run 168 in the SQL Editor once job 250 is on `main`; its header has
+  the pre/post checks, the rollback, and the separate (owner's) one-line cleanup for private events already orphaned.
 - **Migration 167 (no INSERT or DELETE on profiles from anon/authenticated, AVA job 250 t3) is NOT YET APPLIED
   (2026-11-18).** Closes delete-then-insert of a promoted profile (see "No one can give themselves a paid plan or
   admin rights"). Run it in the SQL Editor once job 250 is on `main`; its header has the pre/post checks and the

@@ -7172,3 +7172,30 @@ create trigger outreach_targets_touch_updated_at
 -- ============================================================
 
 revoke insert, delete on public.profiles from anon, authenticated;
+
+
+-- ============================================================
+-- 168 — NOT YET APPLIED, as of 2026-11-18.
+--
+-- supabase-migration-168-complete-erasure.sql, run in the Supabase SQL
+-- Editor. admin_delete_profile_data() keeps 027's five deletes and also
+-- deletes the target's PRIVATE events (saved opportunities): created_by is
+-- ON DELETE SET NULL, so they outlived a deleted account with no owner
+-- (tests/test_account_erasure_in_postgres.cjs). Public directory events stay.
+-- The file header has the pre/post checks and the rollback SQL.
+-- ============================================================
+
+create or replace function admin_delete_profile_data(p_target uuid)
+returns void language plpgsql security definer set search_path to 'public' as $$
+begin
+  delete from scout_history where user_id = p_target;
+  delete from parent_links where athlete_id = p_target or parent_id = p_target;
+  delete from athletes where id = p_target;
+  delete from coaches where id = p_target;
+  delete from agents where id = p_target;
+  delete from events where created_by = p_target and visibility = 'private';
+end;
+$$;
+
+revoke all on function admin_delete_profile_data(uuid) from public, authenticated, anon;
+grant execute on function admin_delete_profile_data(uuid) to service_role;
