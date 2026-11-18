@@ -6160,6 +6160,59 @@ create policy daily_activity_own_read on daily_activity for select using (
 );
 
 -- ============================================================
+-- 126.2) APPLIED — profiles_linked needs an APPROVED link on both sides
+-- See supabase-migration-126-audit-fixes.sql for full context.
+--
+-- Recorded 2026-11-18, AVA job 250: this file carried only 004's
+-- approval-blind profiles_linked (section 4 above), so the in-memory test
+-- database let either side of a PENDING parent_links row read the other's
+-- whole profiles row, which production has not allowed since 126. 126 is
+-- applied (section 161 below: the live function hashed to 126's body).
+-- The statements are copied verbatim from 126.2. The rest of 126 (126.1,
+-- 126.3 onwards) is still not carried in this file.
+-- ============================================================
+
+drop policy if exists profiles_linked on profiles;
+create policy profiles_linked on profiles
+  for select using (
+    exists (
+      select 1 from parent_links
+      where parent_id = auth.uid() and athlete_id = profiles.id
+        and approved_at is not null
+    )
+    or exists (
+      select 1 from parent_links
+      where athlete_id = auth.uid() and parent_id = profiles.id
+        and approved_at is not null
+    )
+  );
+
+-- Names for the approve/deny decision, and only for that. Both directions of
+-- a PENDING link involving the caller. No parameters on purpose: the pair
+-- set is derived from auth.uid(), so this cannot be aimed at a stranger.
+create or replace function pending_parent_link_names()
+returns table (id uuid, full_name text, avatar_url text)
+language sql stable security definer set search_path to 'public' as $$
+  select p.id, p.full_name, p.avatar_url
+  from profiles p
+  where auth.uid() is not null
+    and exists (
+      select 1 from parent_links pl
+      where pl.approved_at is null
+        and (
+          (pl.parent_id = auth.uid() and pl.athlete_id = p.id)
+          or (pl.athlete_id = auth.uid() and pl.parent_id = p.id)
+        )
+    );
+$$;
+
+revoke execute on function pending_parent_link_names() from public, anon;
+grant execute on function pending_parent_link_names() to authenticated;
+
+comment on function pending_parent_link_names() is
+  'Names/avatars of the counterparties on the caller''s PENDING parent_links rows, for the approve/deny UI. Replaces the approval-blind read that profiles_linked used to grant. Returns three non-sensitive columns only — never dob, plan, stripe_customer_id or scout_assessment.';
+
+-- ============================================================
 -- 135) ADDITIVE — two-phase Stripe replay guard
 -- See supabase-migration-135-stripe-events-completed-at.sql for full context.
 -- ============================================================
@@ -6807,24 +6860,3 @@ drop trigger if exists outreach_targets_touch_updated_at on outreach_targets;
 create trigger outreach_targets_touch_updated_at
   before update on outreach_targets
   for each row execute function outreach_targets_touch_updated_at();
-
-
--- ============================================================
--- 166 — NOT YET APPLIED, as of 2026-11-18.
---
--- supabase-migration-166-athlete-isolation.sql, run in the Supabase SQL
--- Editor. profiles_linked required no approval, so a pending parent_links row
--- (which any signed-in adult can create with request_parent_link('<email>'))
--- let the requester read the athlete's whole profiles row. The parent side now
--- needs approved_at is not null; the athlete's side (seeing who asked) is
--- unchanged. tests/test_rls_athlete_isolation.cjs lists it as open on live
--- until this runs. The file header has the pre/post checks and the rollback.
--- ============================================================
-drop policy if exists profiles_linked on profiles;
-create policy profiles_linked on profiles
-  for select using (
-    exists (select 1 from parent_links
-            where parent_id = auth.uid() and athlete_id = profiles.id and approved_at is not null)
-    or exists (select 1 from parent_links
-               where athlete_id = auth.uid() and parent_id = profiles.id)
-  );

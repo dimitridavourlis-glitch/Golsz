@@ -12,7 +12,8 @@
 //      user_id/athlete_id/owner_id, has RLS on (views: security_invoker),
 //      has a seeded row of B's, and shows A and anon none of B's rows. A new
 //      table nobody seeded fails here. ALLOWLIST names what may show, and why;
-//   3. a parent reads a child only through an APPROVED parent_links row;
+//   3. a parent reads a child only through an APPROVED parent_links row, and
+//      a pending link shows each side the other's name and photo only;
 //   4. the shared-Passport RPC returns only the shared fields.
 // A guarantee that holds only after a pending migration is listed under
 // "open on live" in the live run, so the output says what production has.
@@ -65,10 +66,10 @@ const SHARED_KEYS = [
   "shows_benchmarks", "shows_timeline", "sport", "timeline", "verified_tier", "weight_kg",
 ];
 
-// Guarantees that hold only once a migration still marked NOT YET APPLIED runs.
-const PENDING_FIXES = {
-  "pending parent link reads the child's profile row": "166",
-};
+// Guarantees that hold only once a migration still marked NOT YET APPLIED
+// runs: { "<guarantee name>": "<migration number>" }. Empty: every guarantee
+// in this suite holds on live today.
+const PENDING_FIXES = {};
 
 // 158.6 (applied live 2026-10-22) keeps its function bodies only in its own
 // file, so the passport RPCs are loaded from there, verbatim.
@@ -159,9 +160,12 @@ async function runMode(mode) {
   const pg = await openDb({ upTo: mode });
   const label = (s) => `[${mode}] ${s}`;
   const openOnLive = [];
-  const pendingFix = (name, holds) => {
+  // An isolation check. One named in PENDING_FIXES that fails in the live run
+  // is reported as open on live instead; it is asserted once applied.
+  const guarantee = (name, actual, expected = true) => {
+    const holds = JSON.stringify(actual) === JSON.stringify(expected);
     if (mode === "live" && !holds && PENDING_FIXES[name]) { openOnLive.push(`${name} (fixed by migration ${PENDING_FIXES[name]}, NOT YET APPLIED)`); return; }
-    ck(label(name + ": refused"), holds, true);
+    ck(label(name), actual, expected);
   };
 
   for (const st of migration158Passport()) await pg.exec(st);
@@ -198,16 +202,16 @@ async function runMode(mode) {
     ck(label(`${name}: B has a row to attack`), before !== "[]", true);
     for (const [who, as, uid] of [["A", asA, A], ["anon", asAnon, null]]) {
       const sel = await attempt(pg, as, `select 1 from public.${ident(name)} where ${whereOwned(t.owners)}`, [B, C]);
-      ck(label(`${name}: ${who} SELECT of B's rows returns none`), sel.rows === 0 || sel.code === "42501", true);
+      guarantee(`${name}: ${who} SELECT of B's rows returns none`, sel.rows === 0 || sel.code === "42501");
       const upd = await attempt(pg, as, `update public.${ident(name)} set ${ident(t.owners[0])} = $3::uuid where ${whereOwned(t.owners)} returning 1`, [B, C, uid || A]);
-      ck(label(`${name}: ${who} UPDATE of B's rows changes none`), upd.rows === 0 || upd.code === "42501", true);
+      guarantee(`${name}: ${who} UPDATE of B's rows changes none`, upd.rows === 0 || upd.code === "42501");
       const del = await attempt(pg, as, `delete from public.${ident(name)} where ${whereOwned(t.owners)} returning 1`, [B, C]);
-      ck(label(`${name}: ${who} DELETE of B's rows removes none`), del.rows === 0 || del.code === "42501", true);
+      guarantee(`${name}: ${who} DELETE of B's rows removes none`, del.rows === 0 || del.code === "42501");
       const forged = await seedInsert(pg, name, t.owners);
       const ins = await attempt(pg, as, forged.sql, forged.args(B, C));
-      ck(label(`${name}: ${who} INSERT claiming B's id is refused (42501)`), ins.code, "42501");
+      guarantee(`${name}: ${who} INSERT claiming B's id is refused (42501)`, ins.code, "42501");
     }
-    ck(label(`${name}: B's rows unchanged afterwards (service_role)`), await snapshot(pg, t, [B, C]), before);
+    guarantee(`${name}: B's rows unchanged afterwards (service_role)`, await snapshot(pg, t, [B, C]), before);
   }
 
   // ---- 2. Catalog sweep ----
@@ -215,16 +219,16 @@ async function runMode(mode) {
   for (const t of tables) {
     const allow = ALLOWLIST[t.name];
     if (t.kind === "v" || t.kind === "m") {
-      ck(label(`view ${t.name} runs as the caller or is allowlisted`), t.invoker || !!allow, true);
+      guarantee(`view ${t.name} runs as the caller or is allowlisted`, t.invoker || !!allow);
     } else {
-      ck(label(`${t.name} has RLS on`), t.rls, true);
+      guarantee(`${t.name} has RLS on`, t.rls);
       const seeded = (await pg.asService((tx) => tx.query(`select count(*)::int as n from public.${ident(t.name)} where ${whereOwned(t.owners)}`, [B, C]))).rows[0].n;
       ck(label(`${t.name}: B has a seeded row (the sweep is not vacuous)`), seeded > 0, true);
     }
     const hidden = allow ? `(${whereOwned(t.owners)}) and not coalesce((${allow.mayShow}), false)` : whereOwned(t.owners);
     for (const [who, as] of [["A", asA], ["anon", asAnon]]) {
       const r = await attempt(pg, as, `select 1 from public.${ident(t.name)} where ${hidden}`, [B, C]);
-      ck(label(`${t.name}: ${who} sees none of B's rows${allow ? " outside the allowlist" : ""}`), r.rows === 0 || r.code === "42501", true);
+      guarantee(`${t.name}: ${who} sees none of B's rows${allow ? " outside the allowlist" : ""}`, r.rows === 0 || r.code === "42501");
     }
   }
   const allowedSeen = [];
@@ -240,18 +244,29 @@ async function runMode(mode) {
   // D is a fresh user: the sweep's seed already put B and C in a parent_links row.
   const D = await createUser(pg, { email: "parent.d@example.test", fullName: "Parent D" });
   const asD = (fn) => pg.asUser(D, fn);
+  const asB = (fn) => pg.asUser(B, fn);
   const requested = await asD((tx) => tx.query("select request_parent_link('athlete.b@example.test', 'parent') as ok"));
   ck(label("any signed-in user can file a link request by email"), requested.rows[0].ok, true);
   const childView = (tx) => Promise.all(["profiles", "athletes", "pathway_plan", "scout_history"].map(async (n) => {
     const col = n === "profiles" || n === "athletes" ? "id" : "user_id";
     return `${n}:${(await tx.query(`select 1 from public.${n} where ${col} = $1`, [B])).rows.length}`;
   }));
-  const pending = await asD(childView);
-  ck(label("pending link: athletes, pathway_plan, scout_history stay closed"), pending.slice(1), ["athletes:0", "pathway_plan:0", "scout_history:0"]);
-  pendingFix("pending parent link reads the child's profile row", pending[0] === "profiles:0");
-  const approved = await pg.asUser(B, (tx) => tx.query("update parent_links set approved_at = now() where parent_id = $1 and athlete_id = $2 returning 1", [D, B]));
+  const profileOf = (id) => async (tx) => (await tx.query("select 1 from public.profiles where id = $1", [id])).rows.length;
+  // 126.2: while a link is pending, each side gets the other's name and photo
+  // from pending_parent_link_names(), never the profiles row.
+  const pendingNames = (tx) => tx.query("select * from pending_parent_link_names() order by id");
+  ck(label("pending link: the requester reads none of the athlete's records"), await asD(childView), ["profiles:0", "athletes:0", "pathway_plan:0", "scout_history:0"]);
+  ck(label("pending link: the athlete cannot read the requester's profile row"), await asB(profileOf(D)), 0);
+  const namesForD = await asD(pendingNames);
+  ck(label("pending link: pending_parent_link_names() shows the requester only the athlete"), namesForD.rows.map((r) => r.id), [B]);
+  ck(label("pending link: pending_parent_link_names() returns id, full_name, avatar_url only"), namesForD.fields.map((c) => c.name), ["id", "full_name", "avatar_url"]);
+  ck(label("pending_parent_link_names(): A, with no link, gets nothing"), (await asA(pendingNames)).rows.length, 0);
+  ck(label("pending_parent_link_names(): anon is refused"), (await attempt(pg, asAnon, "select * from pending_parent_link_names()")).code, "42501");
+  const approved = await asB((tx) => tx.query("update parent_links set approved_at = now() where parent_id = $1 and athlete_id = $2 returning 1", [D, B]));
   ck(label("the child approves the parent's request"), approved.rows.length, 1);
   ck(label("approved link: the parent reads the child's records"), await asD(childView), ["profiles:1", "athletes:1", "pathway_plan:1", "scout_history:1"]);
+  ck(label("approved link: the athlete reads the parent's profile row"), await asB(profileOf(D)), 1);
+  ck(label("approved link: pending_parent_link_names() no longer lists it"), (await asD(pendingNames)).rows.length, 0);
   ck(label("approved link: A, not linked, still reads none"), await asA(childView), ["profiles:0", "athletes:0", "pathway_plan:0", "scout_history:0"]);
 
   // ---- 4. The shared Passport carries only the shared fields ----

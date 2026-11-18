@@ -115,6 +115,8 @@ node tests/test_<name>.cjs     # one suite
   confirms them. CLAUDE.md § Architecture > Database rules run in tests. `tests/test_rls_athlete_isolation.cjs`
   shows one athlete (and anon) cannot read or change another's rows, sweeps every user-owned table from the catalog
   (a new table needs RLS and a seed, or an `ALLOWLIST` entry with a reason) and prints what is open on live.
+  The file did not carry every applied migration: 126.2 (`profiles_linked` needs an approved link on both sides,
+  plus `pending_parent_link_names()`) was added 2026-11-18; the rest of 126 is still not in it.
 - Full detail: CLAUDE.md § What this is; § Commands; § Architecture > `supabase-schema.sql`.
 
 ## APIs
@@ -217,9 +219,7 @@ Live detail: AI_HANDOFF.md, rewritten by whichever agent worked last. Standing i
 - Migrations: everything through 164 is applied EXCEPT 162 (admin MFA enforcement), which must not run
   until the owner has enrolled an authenticator (OWNER-RUNBOOK.md section 8). supabase-schema.sql marks it.
   165 (outreach_targets caps + `updated_at` trigger, AVA job 184, 2026-11-06) is NOT YET APPLIED: additive, the
-  app does not depend on it, run it once job 184 is on `main`. 166 (`profiles_linked` needs an approved parent
-  link, AVA job 250, 2026-11-18) is NOT YET APPLIED: until it runs, a pending link request lets the requester read
-  the athlete's `profiles` row.
+  app does not depend on it, run it once job 184 is on `main`.
 - Payments live, but no real purchase yet: the Stripe webhook signing secret is unverified. Do not
   call payments working (CLAUDE.md § Current state).
 - Legal review: LEGAL-REVIEW-BRIEF.md (under-18 managed profiles are off; the live questions are French
