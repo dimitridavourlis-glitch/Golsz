@@ -28,7 +28,7 @@ npm run check     # syntax-checks every api/*.js, js/*.js and js/i18n/*.js, then
 npm run compile   # compiles golsz-app.jsx into js/app.js and js/i18n/{fr,es,el}.js
 ```
 
-`npm run check` is the gate before any push. As of 2026-11-18 it runs **145 plain-Node `.cjs` suites, 7,541
+`npm run check` is the gate before any push. As of 2026-11-18 it runs **146 plain-Node `.cjs` suites, 8,167
 assertions** (`node tests/run-all.cjs` prints the current count), no framework — `tests/run-all.cjs` discovers anything matching `test_*.cjs`. Many suites lift
 real expressions out of the source and `eval` them, so they fail when the source changes rather than when a
 mock does. There is no linter.
@@ -1663,7 +1663,20 @@ project, not a from-scratch bootstrap script. The real tables:
   throws with the file line and migration number. Today the list is one entry: `create extension pg_net` (PGlite
   has none; the stand-in's no-op replaces it). An entry that stops failing is reported as stale.
 - **Found by running it (2026-11-18).** `supabase-schema.sql` altered `stripe_events` (135) without ever creating
-  it; 127's `create table` is now in the file (section "127.1").
+  it; 127's `create table` is now in the file (section "127.1"). It also described, without carrying, the RLS and
+  policies of `athlete_actions` (144) and `assessment_snapshots` (156), so the test database had both with RLS off;
+  they are now copied verbatim from their migration files into those sections.
+- **One athlete can't reach another's records: `tests/test_rls_athlete_isolation.cjs` (job 250 t2).** Runs in both
+  modes (live, then all). Signed in as A and as anon: SELECT, UPDATE (reassign B's row), DELETE and a forged-id
+  INSERT against B's rows in twelve named tables (profiles, athletes, pathway_plan, scout_history, ...), each refused
+  (42501) or matching nothing, B's rows unchanged (read as service_role). Then a catalog sweep: every public table or
+  view with a column referencing profiles(id)/auth.users(id), or named user_id/athlete_id/owner_id (41 today), must
+  have RLS on (a view: `security_invoker`), get a seeded row of B's (a generic seeder; `SEED_OVERRIDES` for CHECK
+  lists, so a new table it cannot fill fails) and show A and anon none of B's rows. `ALLOWLIST` (posts, post_likes,
+  follows, public_profile_names, events) gives each a reason and the predicate of what may show (only events'
+  `visibility = 'public'` shows today). Also: a parent reads a child only through an approved link, and the shared
+  Passport RPC (158.6's body, loaded from its migration file, which is where it lives) returns exactly its shared
+  fields, never dob, plan or email. `PENDING_FIXES` names a guarantee that waits on a NOT YET APPLIED migration.
 - **What it proves:** the schema's own SQL (RLS policies, `protect_profile_columns()` and other triggers,
   `security definer` functions, grants and revokes) behaves as written when Postgres runs it under the API roles.
   `tests/test_schema_in_postgres.cjs` shows the harness is honest: RLS on a real table hides user B's rows from
@@ -1698,6 +1711,12 @@ Feed/Discover/Passport's Message buttons no longer gate on `following`/`followed
 you add another place that surfaces a Message button, it doesn't need any follow-status check either.
 
 **Not yet built / known gaps:**
+- **Migration 166 (`profiles_linked` needs an approved link, AVA job 250) is NOT YET APPLIED (2026-11-18).** Open on
+  live until it runs: any signed-in adult can call `request_parent_link('<another athlete's email>')`, which makes a
+  pending `parent_links` row, and `profiles_linked` then lets them read that athlete's whole `profiles` row (dob,
+  plan, is_admin, stripe_customer_id). No other table opens on a pending link (`is_parent_of()` needs `approved_at`).
+  166 adds `approved_at is not null` to the parent side; the athlete still sees who asked. Header: pre/post checks and
+  rollback. `tests/test_rls_athlete_isolation.cjs` prints it under "open on live" until the file marks 166 applied.
 - **Migration 165 (outreach_targets caps + `updated_at` trigger, AVA job 184) is NOT YET APPLIED (2026-11-06).**
   Additive, and the app does not depend on it; run it in the SQL Editor once job 184 is on `main` (its header has
   the pre/post checks and the rollback). See "Target clubs/coaches and outreach drafts".

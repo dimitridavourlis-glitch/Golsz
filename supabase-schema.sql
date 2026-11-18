@@ -6357,7 +6357,28 @@ create table if not exists public.athlete_actions (
   constraint athlete_actions_created_by_check check (created_by in ('athlete', 'scout', 'golsz')),
   constraint athlete_actions_completed_coherent check ((status = 'completed') = (completed_at is not null))
 );
--- Self-only, all four verbs. RLS is enabled on the table.
+-- Self-only, all four verbs. RLS is enabled on the table. The statements
+-- below are copied verbatim from the migration file (recorded 2026-11-18, AVA
+-- job 250: this file had described them without carrying them, so the
+-- in-memory test database had the table with RLS off).
+alter table athlete_actions enable row level security;
+
+drop policy if exists athlete_actions_own_read on athlete_actions;
+create policy athlete_actions_own_read on athlete_actions
+  for select to authenticated using (user_id = auth.uid());
+
+drop policy if exists athlete_actions_own_insert on athlete_actions;
+create policy athlete_actions_own_insert on athlete_actions
+  for insert to authenticated with check (user_id = auth.uid());
+
+drop policy if exists athlete_actions_own_update on athlete_actions;
+create policy athlete_actions_own_update on athlete_actions
+  for update to authenticated using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists athlete_actions_own_delete on athlete_actions;
+create policy athlete_actions_own_delete on athlete_actions
+  for delete to authenticated using (user_id = auth.uid());
 
 -- 152 — sync_athlete_actions(): reconciles athlete_actions with
 -- pathway_plan.milestones for the CALLING athlete only. Applied 2026-10-14.
@@ -6439,6 +6460,17 @@ create table if not exists public.assessment_snapshots (
   created_at  timestamptz not null default now(),
   primary key (athlete_id, taken_on)
 );
+-- RLS and its two policies, copied verbatim from the migration file
+-- (recorded 2026-11-18, AVA job 250, for the same reason as 144's above).
+alter table public.assessment_snapshots enable row level security;
+
+drop policy if exists assessment_snapshots_own_read on public.assessment_snapshots;
+create policy assessment_snapshots_own_read on public.assessment_snapshots
+  for select to authenticated using (athlete_id = auth.uid());
+
+drop policy if exists assessment_snapshots_own_insert on public.assessment_snapshots;
+create policy assessment_snapshots_own_insert on public.assessment_snapshots
+  for insert to authenticated with check (athlete_id = auth.uid());
 
 -- 157 — EXECUTE on dismiss_next_move() revoked from authenticated, anon and
 -- public. Applied 2026-10-14, verified false for both roles. The function
@@ -6775,3 +6807,24 @@ drop trigger if exists outreach_targets_touch_updated_at on outreach_targets;
 create trigger outreach_targets_touch_updated_at
   before update on outreach_targets
   for each row execute function outreach_targets_touch_updated_at();
+
+
+-- ============================================================
+-- 166 — NOT YET APPLIED, as of 2026-11-18.
+--
+-- supabase-migration-166-athlete-isolation.sql, run in the Supabase SQL
+-- Editor. profiles_linked required no approval, so a pending parent_links row
+-- (which any signed-in adult can create with request_parent_link('<email>'))
+-- let the requester read the athlete's whole profiles row. The parent side now
+-- needs approved_at is not null; the athlete's side (seeing who asked) is
+-- unchanged. tests/test_rls_athlete_isolation.cjs lists it as open on live
+-- until this runs. The file header has the pre/post checks and the rollback.
+-- ============================================================
+drop policy if exists profiles_linked on profiles;
+create policy profiles_linked on profiles
+  for select using (
+    exists (select 1 from parent_links
+            where parent_id = auth.uid() and athlete_id = profiles.id and approved_at is not null)
+    or exists (select 1 from parent_links
+               where athlete_id = auth.uid() and parent_id = profiles.id)
+  );
