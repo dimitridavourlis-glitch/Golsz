@@ -6957,8 +6957,8 @@ alter table public.profiles
 
 -- 144 — athlete_actions: the one action table Home, Plan and Scout share.
 -- Applied 2026-10-13. See supabase-migration-144-athlete-actions.sql for the
--- cutover plan; the backfill is 144b and is NOT run yet, so nothing reads this
--- table in production. status holds only what cannot be derived —
+-- cutover plan; the backfill, 144b, ran 2026-10-14 (its header). status holds
+-- only what cannot be derived —
 -- upcoming/today/overdue are due_on read against today, never stored.
 create table if not exists public.athlete_actions (
   id uuid primary key default gen_random_uuid(),
@@ -6986,6 +6986,21 @@ create table if not exists public.athlete_actions (
   constraint athlete_actions_created_by_check check (created_by in ('athlete', 'scout', 'golsz')),
   constraint athlete_actions_completed_coherent check ((status = 'completed') = (completed_at is not null))
 );
+-- Its three indexes, copied verbatim from the migration file (lines 126-135;
+-- recorded 2026-11-18, AVA job 250: this file lacked them, so in the test
+-- database every call of the sync_athlete_actions() carried below (155) raised
+-- 42P10, its ON CONFLICT having no partial unique index to match).
+-- The two reads the app actually does: "my open actions by date" (Home's
+-- next action, TODAY, THIS WEEK, the overdue count) and "everything on a
+-- stage" (Plan's per-stage counts).
+create index if not exists athlete_actions_user_due_idx
+  on athlete_actions (user_id, due_on) where status = 'open';
+create index if not exists athlete_actions_user_stage_idx
+  on athlete_actions (user_id, stage_id) where stage_id is not null;
+-- Makes the backfill idempotent.
+create unique index if not exists athlete_actions_legacy_idx
+  on athlete_actions (user_id, legacy_milestone_id) where legacy_milestone_id is not null;
+
 -- Self-only, all four verbs. RLS is enabled on the table. The statements
 -- below are copied verbatim from the migration file (recorded 2026-11-18, AVA
 -- job 250: this file had described them without carrying them, so the
@@ -7019,8 +7034,8 @@ create policy athlete_actions_own_delete on athlete_actions
 -- pinned to (public, pg_temp), execute revoked from public and anon and
 -- granted only to authenticated.
 --
--- The full body lives in the migration. Repeating it here would create a
--- second definition that silently drifts from the one the database runs.
+-- The body production runs is 155's, carried verbatim in the 155 section
+-- below (test_action_mirror.cjs holds it equal to the migration file).
 
 -- 153 — athlete_actions.last_reminded_at + athlete_actions_reminder_idx.
 -- Applied 2026-10-14. NULL means never reminded and is never backfilled, so a
@@ -7222,8 +7237,10 @@ revoke all on function public.dismiss_next_move() from authenticated, anon, publ
 -- unique index with a plain constraint, which was right for the client-side
 -- dual-write that was rejected. sync_athlete_actions() (152, 155) writes
 -- "on conflict (...) where legacy_milestone_id is not null" and Postgres
--- matches that against the PARTIAL index — remove it and every sync fails with
--- 42P10, silently, for every athlete. See the migration file.
+-- matches that against the PARTIAL index (carried in 144's section above) —
+-- remove it and every sync fails with 42P10, silently, for every athlete. See
+-- the migration file. test_schema_file_covers_migrations.cjs never counts 151
+-- as applied and runs the sync against this file.
 
 -- ============================================================
 -- 158) ACCESS HARDENING (written 2026-10-09)

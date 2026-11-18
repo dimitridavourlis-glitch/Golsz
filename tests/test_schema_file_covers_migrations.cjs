@@ -12,15 +12,20 @@
 //       revoke to anon/authenticated holds;
 //   (b) foreign keys from a column to profiles(id) or auth.users(id), with
 //       the ON DELETE action the last migration gave it;
-//   (c) every policy created on a table with a person column.
-// A later migration that drops an item (drop function/table/policy, drop
+//   (c) every policy created on a table with a person column;
+//   (d) every unique index, by name, on its table (a partial one is what an
+//       ON CONFLICT ... WHERE infers against: without 144's, the carried
+//       sync_athlete_actions() raised 42P10 on every call).
+// A later migration that drops an item (drop function/table/policy/index, drop
 // column) removes it while reading. What a static read cannot see (a DO-block
 // loop, a rename) goes in SUPERSEDED with the migration that changed it.
-// Not yet applied migrations (PENDING) never count; 166 was withdrawn.
+// Not yet applied migrations (PENDING) never count; 166 was withdrawn, and a
+// file whose header says *** DO NOT APPLY (151) is a record, never applied.
+// Then sync_athlete_actions() is run as an athlete, the way the app calls it.
 
 const fs = require("fs");
 const path = require("path");
-const { openDb, splitStatements, migrationSections, SCHEMA_PATH } = require("./_pg.cjs");
+const { openDb, createUser, splitStatements, migrationSections, SCHEMA_PATH } = require("./_pg.cjs");
 
 const ROOT = path.join(__dirname, "..");
 // Pending: the migrations supabase-schema.sql heads NOT YET APPLIED (162, 165,
@@ -30,6 +35,15 @@ const ROOT = path.join(__dirname, "..");
 const PENDING = new Set(migrationSections(fs.readFileSync(SCHEMA_PATH, "utf8"))
   .filter((s) => /NOT YET APPLIED/.test(s.title)).map((s) => s.id.split(".")[0]));
 const WITHDRAWN = new Set(["166"]);
+// Never applied: a migration whose header (its leading comment block) says
+// *** DO NOT APPLY. On 2026-11-18 that is 151 alone: it drops
+// athlete_actions_legacy_idx, which would break sync_athlete_actions() with
+// 42P10 for every athlete (test_migration_hygiene.cjs). Keyed by the file's
+// full number ("151", "144b"), so a lettered file never takes its parent along.
+const header = (text) => (/^(?:[ \t]*(?:--[^\n]*)?\n)*/.exec(text) || [""])[0];
+const NEVER_APPLIED = new Set(migrationFiles()
+  .filter((x) => /\*\*\* DO NOT APPLY/.test(header(fs.readFileSync(path.join(ROOT, x.name), "utf8"))))
+  .map((x) => x.order));
 
 // item key -> why the test database rightly differs from a plain reading.
 const SUPERSEDED = {
@@ -112,11 +126,13 @@ function funcNames(list) {
 // instead of the file) and returns what they leave behind:
 // { functions: Map name -> { secdef, grants: {anon, authenticated}, from },
 //   fks: Map "table.column" -> { action, ref, from },
-//   policies: Map "table policy" -> { table, name, from } }
+//   policies: Map "table policy" -> { table, name, from },
+//   uniqueIndexes: Map name -> { table, from } }
 function expectedFromMigrations(files) {
   const functions = new Map();
   const fks = new Map();
   const policies = new Map();
+  const uniqueIndexes = new Map();
   const roleGrant = (fname, roles, value, from) => {
     const fn = functions.get(fname);
     for (const r of roles) {
@@ -183,7 +199,12 @@ function expectedFromMigrations(files) {
         for (const t of topLevel(m[1]).map(relName)) {
           for (const k of [...fks.keys()]) if (k.startsWith(`${t}.`)) fks.delete(k);
           for (const [k, v] of [...policies]) if (v.table === t) policies.delete(k);
+          for (const [k, v] of [...uniqueIndexes]) if (v.table === t) uniqueIndexes.delete(k);
         }
+      } else if ((m = /^create unique index (?:concurrently )?(?:if not exists )?([\w."]+) on (?:only )?([\w."]+)/i.exec(s))) {
+        uniqueIndexes.set(relName(m[1]), { table: relName(m[2]), from });
+      } else if ((m = /^drop index (?:concurrently )?(?:if exists )?(.+?)(?: cascade| restrict)?$/i.exec(s))) {
+        for (const name of topLevel(m[1]).map(relName)) uniqueIndexes.delete(name);
       } else if ((m = /^create policy ("[^"]+"|[\w]+) on ([\w."]+)/i.exec(s))) {
         const table = relName(m[2]);
         const name = ident(m[1]);
@@ -204,7 +225,7 @@ function expectedFromMigrations(files) {
     const granted = Object.values(fn.grants).some((v) => v === true);
     if (!fn.secdef && !granted) functions.delete(name);
   }
-  return { functions, fks, policies };
+  return { functions, fks, policies, uniqueIndexes };
 }
 
 // ---- The test database's catalog ----
@@ -238,7 +259,15 @@ async function catalog(pg) {
             or exists (select 1 from pg_constraint k
                         where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any (k.conkey)
                           and k.confrelid in ('public.profiles'::regclass, 'auth.users'::regclass)))`);
-  return { procs, fks, policies, owned: new Set(owned.map((r) => r.tbl)) };
+  const indexes = await q(`
+    select c.relname as name, i.indisunique as uniq,
+           case when tn.nspname = 'public' then t.relname else tn.nspname || '.' || t.relname end as tbl
+      from pg_index i
+      join pg_class c on c.oid = i.indexrelid
+      join pg_class t on t.oid = i.indrelid
+      join pg_namespace tn on tn.oid = t.relnamespace
+     where tn.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')`);
+  return { procs, fks, policies, indexes, owned: new Set(owned.map((r) => r.tbl)) };
 }
 
 // Compares what the migrations leave behind with the catalog; returns the
@@ -275,11 +304,18 @@ function compare(expected, cat) {
       problems.push({ key, what: `missing (created by ${pol.from})` });
     }
   }
+  for (const [name, idx] of expected.uniqueIndexes) {
+    const key = `unique index ${name}`;
+    if (!cat.indexes.some((r) => r.name === name && r.tbl === idx.table && r.uniq)) {
+      problems.push({ key, what: `missing, or not unique on ${idx.table} (created by ${idx.from})` });
+    }
+  }
   return problems;
 }
 
 async function check(schemaSql) {
-  const files = migrationFiles().filter((x) => !PENDING.has(x.num) && !WITHDRAWN.has(x.num));
+  const files = migrationFiles()
+    .filter((x) => !PENDING.has(x.num) && !WITHDRAWN.has(x.num) && !NEVER_APPLIED.has(x.order));
   const expected = expectedFromMigrations(files);
   const pg = await openDb(schemaSql != null ? { schemaSql } : {});
   try {
@@ -289,7 +325,52 @@ async function check(schemaSql) {
   }
 }
 
-module.exports = { expectedFromMigrations, migrationFiles, compare, catalog, check, SUPERSEDED, PENDING };
+// Runs the carried sync_athlete_actions() (155) the way the app does after a
+// plan save: sb.rpc("sync_athlete_actions"), no arguments, as the signed-in
+// athlete. Three calls: the step is inserted, the same plan again changes
+// nothing (still one row), then the ticked step is updated in place. Each call
+// gives { ok, synced, dropped } or { ok: false, code } (42P10 when the partial
+// unique index its ON CONFLICT names is missing). Also reads that index.
+async function syncRuns(schemaSql) {
+  const pg = await openDb(schemaSql != null ? { schemaSql } : {});
+  try {
+    const a = await createUser(pg, { email: "sync-a@example.test" });
+    const plan = (done) => JSON.stringify([{ id: "step-1", label: "Run a 10 km time trial", done, due: "2026-12-01" }]);
+    await pg.asUser(a, (tx) => tx.query(
+      "insert into pathway_plan (user_id, pathway_type, milestones) values ($1, 'other', $2)", [a, plan(false)]));
+    const sync = async () => {
+      try {
+        const r = await pg.asUser(a, (tx) => tx.query("select * from sync_athlete_actions()"));
+        return { ok: true, synced: r.rows[0].synced, dropped: r.rows[0].dropped };
+      } catch (e) {
+        return { ok: false, code: e.code };
+      }
+    };
+    const rowsOf = async () => (await pg.query(
+      "select legacy_milestone_id, status, completed_at is not null as has_completed_at from athlete_actions where user_id = $1",
+      [a])).rows;
+    const first = await sync();
+    const second = await sync();
+    const afterTwo = await rowsOf();
+    await pg.asUser(a, (tx) => tx.query("update pathway_plan set milestones = $2 where user_id = $1", [a, plan(true)]));
+    const ticked = await sync();
+    const afterTick = await rowsOf();
+    const index = (await pg.query(`
+      select i.indisunique as uniq, t.relname as tbl, pg_get_expr(i.indpred, i.indrelid) as pred,
+             (select string_agg(a.attname, ', ' order by k.n)
+                from unnest(i.indkey) with ordinality k(attnum, n)
+                join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum) as cols
+        from pg_index i join pg_class c on c.oid = i.indexrelid join pg_class t on t.oid = i.indrelid
+       where c.relname = 'athlete_actions_legacy_idx'`)).rows;
+    return { calls: [first, second, ticked], afterTwo, afterTick, index };
+  } finally {
+    await pg.close();
+  }
+}
+
+module.exports = {
+  expectedFromMigrations, migrationFiles, compare, catalog, check, syncRuns, SUPERSEDED, PENDING, NEVER_APPLIED,
+};
 
 if (require.main === module) {
   (async () => {
@@ -317,14 +398,28 @@ if (require.main === module) {
       "create table u (owner uuid references auth.users(id));"),
     tmp("002-b", "drop function if exists h(); drop table if exists u;")]);
     ck("reader: drop function and drop table remove their items", [r2.functions.size, r2.fks.size], [0, 0]);
+    const r3 = read([tmp("001-a", "create table v (k text);\n" +
+      "create unique index if not exists v_k_idx on public.v (k) where k is not null;\n" +
+      "create unique index v_k2_idx on v (k); create index v_plain_idx on v (k);"),
+    tmp("002-b", "drop index if exists public.v_k2_idx;")]);
+    ck("reader: unique indexes (not plain ones), a later drop index removes one",
+      [...r3.uniqueIndexes].map(([k, v]) => `${k}:${v.table}`), ["v_k_idx:v"]);
+    ck("reader: only the header's *** DO NOT APPLY counts",
+      [header("-- 1\n--\n-- *** DO NOT APPLY. ***\n\ndrop index x;\n"), header("create table t (k int);\n-- *** DO NOT APPLY\n")]
+        .map((h) => /\*\*\* DO NOT APPLY/.test(h)), [true, false]);
 
     // ---- The schema file against every applied migration ----
     const { files, expected, problems } = await check();
     ck("pending migrations are read from the schema file's NOT YET APPLIED headers", PENDING.size > 0, true);
-    ck("reads the applied migrations only (none pending, never 166)",
-      files.some((x) => PENDING.has(x.num) || WITHDRAWN.has(x.num)), false);
-    ck("found a real amount to check (functions, foreign keys, policies)",
-      [expected.functions.size > 50, expected.fks.size > 40, expected.policies.size > 80], [true, true, true]);
+    ck("151 is never applied (its header says *** DO NOT APPLY), and nothing else is",
+      [...NEVER_APPLIED], ["151"]);
+    ck("reads the applied migrations only (none pending, never 166, never 151)",
+      files.some((x) => PENDING.has(x.num) || WITHDRAWN.has(x.num) || NEVER_APPLIED.has(x.order)), false);
+    ck("found a real amount to check (functions, foreign keys, policies, unique indexes)",
+      [expected.functions.size > 50, expected.fks.size > 40, expected.policies.size > 80, expected.uniqueIndexes.size >= 2],
+      [true, true, true, true]);
+    ck("144's partial unique index is expected (151's drop is not read)",
+      expected.uniqueIndexes.has("athlete_actions_legacy_idx"), true);
     const open = problems.filter((x) => !SUPERSEDED[x.key]);
     for (const x of open) console.log(`      ${x.key}: ${x.what}`);
     ck("every function, person foreign key and policy an applied migration leaves is in supabase-schema.sql",
@@ -332,7 +427,18 @@ if (require.main === module) {
     const stale = Object.keys(SUPERSEDED).filter((k) => !problems.some((x) => x.key === k));
     ck("every SUPERSEDED entry still differs (else remove it)", stale, []);
     console.log(`  checked ${expected.functions.size} functions, ${expected.fks.size} person foreign keys, ` +
-      `${expected.policies.size} policies from ${files.length} applied migrations`);
+      `${expected.policies.size} policies, ${expected.uniqueIndexes.size} unique indexes from ${files.length} applied migrations`);
+
+    // ---- The carried sync runs, as the app calls it ----
+    const run = await syncRuns();
+    ck("athlete_actions_legacy_idx is unique on (user_id, legacy_milestone_id), partial on legacy_milestone_id IS NOT NULL",
+      run.index, [{ uniq: true, tbl: "athlete_actions", pred: "(legacy_milestone_id IS NOT NULL)", cols: "user_id, legacy_milestone_id" }]);
+    ck("sync_athlete_actions() as the athlete: inserts, then the same plan again, then the ticked step (no 42P10)",
+      run.calls, [{ ok: true, synced: 1, dropped: 0 }, { ok: true, synced: 1, dropped: 0 }, { ok: true, synced: 1, dropped: 0 }]);
+    ck("...two calls on one plan leave one row, with the step's id",
+      run.afterTwo, [{ legacy_milestone_id: "step-1", status: "open", has_completed_at: false }]);
+    ck("...and the tick updates that row in place",
+      run.afterTick, [{ legacy_milestone_id: "step-1", status: "completed", has_completed_at: true }]);
 
     console.log(f ? `${p}/${p + f} passed, ${f} FAILED` : `${p}/${p} passed`);
     process.exit(f ? 1 : 0);

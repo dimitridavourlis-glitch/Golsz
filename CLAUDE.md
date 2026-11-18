@@ -28,7 +28,7 @@ npm run check     # syntax-checks every api/*.js, js/*.js and js/i18n/*.js, then
 npm run compile   # compiles golsz-app.jsx into js/app.js and js/i18n/{fr,es,el}.js
 ```
 
-`npm run check` is the gate before any push. As of 2026-11-18 it runs **150 plain-Node `.cjs` suites, 8,705
+`npm run check` is the gate before any push. As of 2026-11-18 it runs **151 plain-Node `.cjs` suites, about 8,700
 assertions** (`node tests/run-all.cjs` prints the current count), no framework — `tests/run-all.cjs` discovers anything matching `test_*.cjs`. Many suites lift
 real expressions out of the source and `eval` them, so they fail when the source changes rather than when a
 mock does. There is no linter.
@@ -1679,17 +1679,25 @@ project, not a from-scratch bootstrap script. The real tables:
   the athlete side; it was withdrawn before merge. Before writing a fix for a gap found here, check the migration
   files: the schema file can be behind production.)
 - **The schema file keeps up with the applied migrations: `tests/test_schema_file_covers_migrations.cjs` (job 250
-  t6-r1-1).** Reads every applied `supabase-migration-*.sql` in order (never 162, 165, 167, 168; 166 is withdrawn),
-  works out what each leaves behind, and checks the test database (full mode) has it: (a) every function created
+  t6-r1-1).** Reads every applied `supabase-migration-*.sql` in order (never 162, 165, 167, 168; 166 is withdrawn;
+  never a file whose header says `*** DO NOT APPLY`, which is 151 alone: it drops the index below and would break the
+  sync with 42P10, see `test_migration_hygiene.cjs`), works out what each leaves behind, and checks the test database
+  (full mode) has it: (a) every function created
   SECURITY DEFINER or granted EXECUTE to anon/authenticated, with the same `prosecdef` and the last explicit grant or
   revoke for anon and authenticated; (b) every column referencing profiles(id)/auth.users(id), with the ON DELETE
-  action the last migration gave it; (c) every policy on a table with a person column. Later `drop function/table/
-  policy` and `drop column` remove items while reading; what a static read cannot see (a DO block) is in `SUPERSEDED`
-  with its migration. It found, and the file now carries verbatim, each in a marked section: 115 (the two admin-gated
+  action the last migration gave it; (c) every policy on a table with a person column; (d) every unique index, by name
+  and table (two today). Later `drop function/table/policy/index` and `drop column` remove items while reading; what
+  a static read cannot see (a DO block) is in `SUPERSEDED` with its migration. Then it runs the carried
+  `sync_athlete_actions()` as an athlete, the way the app calls it (`sb.rpc("sync_athlete_actions")`, no arguments,
+  after a `pathway_plan` save): three calls (insert, the same plan again, the step ticked) must each succeed, leave
+  one row with `legacy_milestone_id` set and update it in place; and `athlete_actions_legacy_idx` must be unique on
+  (user_id, legacy_milestone_id) with predicate `legacy_milestone_id IS NOT NULL`. It found, and the file now carries
+  verbatim, each in a marked section: 115 (the two admin-gated
   knowledge-review functions, granted to authenticated), 133 (`moderation_queue.recipient_id`, on delete set null),
   155 (`sync_athlete_actions()`'s body; `test_action_mirror.cjs` now holds the copy equal to 155's instead of
-  forbidding it), 158.5's `search_events()` (revoked from anon) and 160.2 (`athlete_outcomes` read/append policies,
-  the `for all` one dropped). Two entries in `SUPERSEDED` are a gap, not a later migration: 130 revoked
+  forbidding it), 144's three indexes (without `athlete_actions_legacy_idx` every sync call raised 42P10 in the test
+  database: its ON CONFLICT names that partial index), 158.5's `search_events()` (revoked from anon) and 160.2
+  (`athlete_outcomes` read/append policies, the `for all` one dropped). Two entries in `SUPERSEDED` are a gap, not a later migration: 130 revoked
   `ensure_message_request`/`respond_to_message_request` from authenticated, but PUBLIC still holds EXECUTE in the
   test database until 126.16's ACL loop is carried. When a migration is applied, this suite is what fails until the
   schema file carries it.
