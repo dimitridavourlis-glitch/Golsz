@@ -5,44 +5,48 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-Claude Code (AVA job 250, t4: deleting an account leaves nothing of it behind), 2026-11-18. t1-t3 the same day.
+Claude Code (AVA job 250, t5: delete my account from Settings, in a browser), 2026-11-18. t1-t4 the same day.
 Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
 
 ## Current Branch
 `ava/250-an-athlete-s-data-stays-theirs` (AVA commits each step, then merges). Branched from fc303bb (main, job 216).
 
 ## Last Completed Work
-- Job 250 t4. `tests/test_account_erasure_in_postgres.cjs`, 33 assertions, both modes, ~5 s. Seeds A, B (and C as the
-  other party) in the 40 public tables with a person uuid column (FK to profiles/auth.users, or named user_id,
-  athlete_id, author_id, sender_id, recipient_id, follower_id, followed_id, parent_id, reporter_id, admin_id,
-  target_id), plus both scout_response_cache key shapes and A's/B's files in both buckets; deletes A as
-  api/delete-account.js does (patterns captured from the real `deleteScoutReplyCache`, then
-  `admin_delete_profile_data`, then auth.users), as service_role. Zero rows name A outside `KEPT_NAMING_A`
-  (admin_action_log.target_id, content_reports.target_id) or survive de-identified outside `KEPT_DEIDENTIFIED`;
-  B's 42 rows unchanged; B's message to A deleted (privacy.html now says sent and received).
-- Found: A's PRIVATE events outlive the account (`events.created_by` ON DELETE SET NULL). Migration 168 (NOT YET
-  APPLIED, `supabase-migration-168-complete-erasure.sql`, schema section 168) adds `delete from events where
-  created_by = p_target and visibility = 'private'` to `admin_delete_profile_data()`. Live run prints "leftovers on
-  live: events.created_by (row kept, A's id set to null) x1 (fixed by migration 168, NOT YET APPLIED)"; all: none.
-- privacy.html (dated 18 November 2026; legal pin moved): reports you made and appeals you submitted are DELETED
-  (they cascade; the page said kept de-identified); messages deleted are "the ones you sent and the ones sent to you".
-- `test_delete_account.cjs` +2: the handler lists `{prefix: uid}` and deletes `<uid>/<file>` in avatars, then
-  post-images, before the auth delete.
-- Mutants (copies under `node_modules/.cache/t4/m1..m3`, made by `node node_modules/.cache/t4/make-mutants.cjs`, run
-  with `"$AVA_RUN" --timeout 400 bash -c 'for r in m1 m2 m3; do node node_modules/.cache/t4/$r/tests/test_account_erasure_in_postgres.cjs
-  > node_modules/.cache/t4/$r.log; done'`), all exit 1: m1, `delete from scout_history` removed from both
-  admin_delete_profile_data() bodies (027, 168): 25/33, both modes (auth delete blocked by scout_history_user_id_fkey,
-  so A's rows and auth user remain). m2, `create table zz_uncovered (... user_id uuid not null references
-  profiles(id))` before 165: 25/33, both modes (blocked by zz_uncovered_user_id_fkey). m3, the same table with `on
-  delete set null`: 31/33 ("zz_uncovered.user_id (row kept, A's id set to null)", both modes). Real files: 33/33.
-- t3 (same day): `test_no_self_promotion.cjs` 337, migration 167; t2: `test_rls_athlete_isolation.cjs` 639; t1: `tests/_pg.cjs`.
+- Job 250 t5. `tools/preview-onboarding.cjs` answers `/api/delete-account` with the REAL handler against its store
+  (storage list/delete, `like.` cache deletes, `admin_delete_profile_data`, auth admin delete as a cascade by id) and
+  has `drive=deleteaccount` (+ `&billing=active`, `&fail=delete`); the drive continues across the app's own reload via
+  sessionStorage. Runner PAGES end with the three delete pages. CLAUDE.md "Delete my account from Settings" has details.
+- App fixes (golsz-app.jsx, compiled): `deletingRef` stops a synchronous double tap sending two requests; busy label
+  `settings_delete_busy` ("Deleting…", was "Saving…"); failure line is `role=alert`, `C.warnText`, translated
+  `settings_delete_failed` (was the server's English); the warning names what is lost (Passport, results, goal and plan,
+  Scout chats, messages, posts, photos) in en/fr/es/el; success uses `signOut({ scope: "local" })`.
+- `tests/test_preview_onboarding.cjs` 228 (+22): starting store, the real handler's 409/502/200 against it, other
+  athlete's rows kept, no re-sign-in after delete, the selectors and app text the drive uses, the ref and local sign-out.
+- **Recorded run 2026-11-18** (`tools/run-onboarding-chrome.cjs --no-sandbox --chrome <playwright headless_shell 1194>`,
+  one server + fresh profile per width/theme, pages `deleteaccount&billing=active`, `deleteaccount&fail=delete`,
+  `deleteaccount`, in that order; all four in one `$AVA_RUN` call, 20 s; run twice, the same both times, the second on
+  the final bundle, `app.js?v=c7204575e0e8d0b5`):
+
+  | page | 390 dark | 390 light | 1280 dark | 1280 light |
+  |---|---|---|---|---|
+  | billing=active | done: screen Delete confirmation, deleteCalls 1, rows 12/12 kept, sheetKept, 409 text in role=alert | same | same | same |
+  | fail=delete | done: failAlert "Couldn’t delete your account just now. Try again.", sheetKept, then Auth; deleteCalls 2, rows 0 | same | same | same |
+  | deleteaccount | done: Auth > Auth (reloaded), deleteCalls 1, storeRowsForUser 0, otherRows 5, session cleared | same | same | same |
+
+  Every page: busy "Deleting… (disabled)"; settingsScroll and confirmScroll = width/width (document); doc = width.
+  Console errors: only the app's own "GOLSZ delete account error: ..." on the fail pages. Failed requests: only Google
+  Fonts (no internet). pastEdge 1 on Auth only: the sign-up honeypot input at -9991 px (by design); 0 on the
+  confirmation. Screenshots: node_modules/.cache/t5-run/<width>-<theme>/ (not committed).
+  Each run: `node tools/run-onboarding-chrome.cjs --width W --theme T --no-sandbox --chrome <headless_shell> --out DIR
+  'drive=deleteaccount&billing=active' 'drive=deleteaccount&fail=delete' 'drive=deleteaccount'` (four backgrounded, one wait).
+- Earlier the same day: t4 `test_account_erasure_in_postgres.cjs` 33 + migration 168; t3 `test_no_self_promotion.cjs`
+  337 + migration 167; t2 `test_rls_athlete_isolation.cjs` 639; t1 `tests/_pg.cjs` (PGlite).
 
 ## Current Work
-Job 250 t1-t4 done. Next: t5 (Settings delete in a browser), t6 (read-only live probe that confirms or corrects the
-stand-in's ASSUMED base policies and base FKs, incl. whether profiles_self covers INSERT/DELETE).
+Job 250 t1-t5 done. Next: t6 (read-only live probe of the stand-in's ASSUMED base policies and FKs).
 
 ## Remaining Tasks
-- Job 250: t5, t6. Until t6 runs, a rule test that passes because of a stand-in base policy proves the assumption,
+- Job 250: t6. Until it runs, a rule test that passes because of a stand-in base policy proves the assumption,
   not production (profiles_self, athletes_rw, scout_history_read/_insert, parent_links_read, clubs_read, the
   pre-004 is_parent_of(), on_auth_user_created, FK on-delete behaviour of the base tables).
 - OWNER: run migrations 167 and 168 (after this job merges; header has pre/post checks and rollback); migration 165 NOT YET
@@ -65,20 +69,21 @@ stand-in's ASSUMED base policies and base FKs, incl. whether profiles_self cover
   plumbing and the undocumented base policies are written down, each marked ASSUMED.
 
 ## Latest Test / Build Status
-2026-11-18 (t4), through `$AVA_RUN`: `npm run --silent check` exit 0, 148/148 suites, 8,552 assertions;
-`node tests/run-all.cjs account_erasure_in_postgres` 33/33, `delete_account` 35/35, `legal_consistency` 69/69,
-`schema_in_postgres` 42/42, `no_self_promotion` 337/337, `rls_athlete_isolation` 639/639. No network call.
+2026-11-18 (t5), through `$AVA_RUN`: `npm run --silent check` exit 0, 148/148 suites, 8,581 assertions; after a
+comment-only JSX edit and recompile: `compiled_artifact` 17/17, `preview_onboarding` 228/228. No network call.
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
   owner not enrolled. Signup has NO bot protection (CAPTCHA off). Preview `&today=` fixes Date.now: no FAILED on a stall.
 - UNVERIFIED (jobs 199, 216): live Anthropic model and live Supabase; Scout's today answer and card in fr/es/el; a
   real phone; Safari, Firefox, Google Chrome; a screen reader; web fonts.
-- UNVERIFIED (job 250): the stand-in's base policies and base FKs against the live database (t6); PostgREST,
-  Supabase Auth, the Storage API and pg_net themselves are not in the test database; migrations 167, 168 against live.
+- Job 250 t5: `api/delete-account.js`'s `logError` puts the athlete's id in `error_log.detail`; on a failed
+  delete that row outlives the account (preview prints `errorLogRows`). Not fixed in t5: left for the security review.
+- UNVERIFIED (job 250): the real Supabase Auth/Storage APIs behind /api/delete-account (t5 used the store); the
+  stand-in's base policies and FKs against live (t6); PostgREST, Auth, Storage, pg_net; migrations 167, 168 on live.
 
 ## Next Recommended Action
-Job 250 t5: delete an account from Settings in a real browser (preview with a stand-in /api/delete-account).
+Job 250 t6: the read-only live probe.
 
 ---
 _How to update: overwrite the sections above (do not append a log); put the agent name

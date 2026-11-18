@@ -20,7 +20,12 @@
 //   &limit=1          reserve_scout_question refuses the question (allowed:false): the daily limit
 //   &last=1           reserve_scout_question allows it as the day's last: the answer leaves 0
 //                     (these three go with each question as x-preview-model / -limit / -last headers)
-//   &drive=signup|passport|goal|home|today|reloadmid|full|scouttoday|scoutinvent|scoutlimit|scoutlast
+//   &fail=delete      the auth user delete behind /api/delete-account answers HTTP 500 once (the handler
+//                     then answers 502); the page stops asking after the first refused delete
+//   &billing=active   a subscription starts after Settings opened (a checkout in another tab): when the
+//                     handler reads the athlete's billing, the store's profile is on plan pro with a
+//                     Stripe customer, so the handler answers 409 active_subscription
+//   &drive=signup|passport|goal|home|today|reloadmid|full|scouttoday|scoutinvent|scoutlimit|scoutlast|deleteaccount
 //                     acts like a person, then reports:
 //     signup    a brand-new visitor (the store is reset): fills sign-up as an adult and submits;
 //               must land in the Passport editor
@@ -45,6 +50,21 @@
 //     scoutlast   the same on the day's last question (it implies &last=1): must show the card,
 //               "0 left", the limit card and no text box
 //     Each scout drive starts a new Scout conversation (scout_history is emptied).
+//     deleteaccount  signed in with a Passport (and, around it, a Scout chat, a target, a benchmark,
+//               a photo in each bucket and two cached Scout replies), plus a second athlete's rows
+//               that must survive. The plan is the store's, or the drive builds one first as the goal
+//               drive does. Opens Settings, taps "Delete account", types DELETE and double-taps
+//               "Permanently delete" (the second tap lands before React re-renders). The app then
+//               signs out and reloads itself, so the drive goes on in the next page (it leaves what it
+//               saw in sessionStorage, and that page's stub neither seeds nor removes the session):
+//               it waits for the Auth screen, reloads once more and must see Auth again. Title:
+//                 [drive done; path: ...; deleteCalls: <requests this drive sent to /api/delete-account>;
+//                  storeRowsForUser: <rows in the store naming the athlete, auth user included>;
+//                  screen: Auth; rowsBefore; otherRows; busy: <the button while the request ran>;
+//                  session: cleared|KEPT; reload: <screen>; settingsScroll; confirmScroll; alerts]
+//               With &billing=active it must stop on the confirmation with the refusal in a role=alert
+//               line (screen: Delete confirmation, no rows removed); with &fail=delete it must show
+//               the failure line (failAlert="...", sheetKept), then confirm again and end on Auth.
 //   Every drive that ends on Home taps the Today tile and "Show my progress", reads the TODAY and
 //   THIS WEEK cells (done/total), and goes back to the tiles. The page title then ends with
 //     [drive done; path: <screens in order>; screen: <last screen>; today: <done>/<total>;
@@ -96,6 +116,18 @@
 //   &today= moves only the page's day. The handler takes the page's day only within a day of its own
 //   clock, as in production, so a scout drive with &today= far from the real day can disagree.
 //
+// /api/delete-account RUNS THE REAL HANDLER (api/delete-account.js, with api/_erasure.js) the same
+// way. Its calls go to the store: the auth user lookup (403 user_not_found once the user is gone, as
+// Supabase answers), the billing read, parent_links, the storage list and delete (the store keeps
+// one file per bucket for each athlete), the two scout_response_cache deletes (cache_key=like.),
+// admin_delete_profile_data (athletes, coaches, agents, parent_links, scout_history and private
+// events, as migration 168's body), and the auth admin delete, which removes every row whose own
+// column holds the athlete's id (the cascade) and nothing else: a file or a cached reply the handler
+// forgot stays, and storeRowsForUser shows it. error_log rows are not counted: the handler writes
+// the athlete's id into a failure's detail, and the server prints how many name it.
+//   The server prints one line per request:
+//     delete-account <status> [fail] [billing] calls: <n> store, <n> refused rowsForUser=<n>
+//
 // WHAT IS STAND-IN: auth (signUp/getSession/getUser) answered locally; profiles, athletes,
 // pathway_plan, outreach_targets, athlete_benchmarks stored in the server process; any other
 // table starts empty and keeps what the app (or the Scout handler) writes to it; an insert without
@@ -125,6 +157,10 @@ const { MIME, localiseLibraries } = require("./preview-public-passport.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 const USER_ID = "00000000-0000-4000-8000-000000000099";
+// A second athlete whose rows the deleteaccount drive must leave alone.
+const OTHER_ID = "00000000-0000-4000-8000-000000000042";
+// Where a drive the app navigated away from leaves what it saw (sessionStorage, this tab only).
+const CARRY_KEY = "golsz-preview-carry";
 const LANGS = ["en", "fr", "es", "el"];
 
 // /api/scout (the header's "/api/scout RUNS THE REAL HANDLER").
@@ -199,7 +235,18 @@ function driveTitle(f) {
     if (s.modelReply && s.modelReply !== s.reply) parts.push('replaced: "' + s.modelReply + '"');
     parts.push("box: " + s.box);
   }
-  parts.push("path: " + ((f.path || []).join(" > ") || "none"), "screen: " + (f.screen || "unknown"));
+  parts.push("path: " + ((f.path || []).join(" > ") || "none"));
+  const d = f.del;
+  if (d) parts.push("deleteCalls: " + d.calls, "storeRowsForUser: " + d.rows);
+  parts.push("screen: " + (f.screen || "unknown"));
+  if (d) {
+    parts.push("rowsBefore: " + d.rowsBefore, "otherRows: " + d.otherRows);
+    if (d.busy) parts.push("busy: " + d.busy);
+    if (d.failAlert) parts.push('failAlert="' + d.failAlert + '"', "sheetKept=" + yn(d.sheetKept));
+    if (d.session) parts.push("session: " + d.session);
+    if (d.reload) parts.push("reload: " + d.reload);
+    if (d.settingsScroll) parts.push("settingsScroll: " + d.settingsScroll, "confirmScroll: " + d.confirmScroll);
+  }
   if (f.counts && !s) parts.push("today: " + f.counts.today, "thisWeek: " + f.counts.thisWeek);
   if (f.badge !== undefined) parts.push("badge: " + (f.badge || "none"), "next: " + (f.next || "none"));
   if (f.labels) parts.push("labels: " + f.labels.length + "/" + f.labelTotal + " on screen (" + (f.labels.join(" | ") || "none") + ")");
@@ -260,16 +307,16 @@ function worstScroll(boxes) {
 
 // Whether the page starts signed in. Sign-up (and full) start signed out; the other drives are an
 // athlete who already has an account; a page with no drive is signed in once there is an account
-// to be signed in to (a sign-up, a sport or a plan in the store).
+// to be signed in to (a sign-up, a sport or a plan in the store) and it has not been deleted.
 function seedsSession(drive, store) {
   if (drive === "signup" || drive === "full") return false;
   if (drive) return true;
-  return !!(store && (store.hasPlan || store.signedUp || store.hasSport));
+  return !!(store && !store.deleted && (store.hasPlan || store.signedUp || store.hasSport));
 }
 
 const PAGE_RULES = { homeCounts, labelsShown, driveTitle, scrollBoxes, worstScroll, cardSentence };
 const SCOUT_DRIVES = ["scouttoday", "scoutinvent", "scoutlimit", "scoutlast"];
-const DRIVES = ["signup", "passport", "goal", "home", "today", "reloadmid", "full"].concat(SCOUT_DRIVES);
+const DRIVES = ["signup", "passport", "goal", "home", "today", "reloadmid", "full"].concat(SCOUT_DRIVES, ["deleteaccount"]);
 
 // ---- Pure rules of the stand-in model and the /api/scout route (server side only). ----
 
@@ -340,8 +387,20 @@ function stub(cfg, rules) {
   var session = { access_token: token, refresh_token: "preview", token_type: "bearer", expires_in: 86400, expires_at: now + 86400, user: user };
   var authKey = "sb-" + new URL(cfg.supabaseUrl).hostname.split(".")[0] + "-auth-token";
 
+  // A drive the app navigated away from (deleteaccount: the app reloads itself after the delete)
+  // goes on in this page, from what it left in sessionStorage. This page is the app's own, so the
+  // stub leaves the stored session as the app left it: it neither seeds nor removes it.
+  var carry = null;
+  try {
+    if (cfg.drive) sessionStorage.removeItem(cfg.carryKey);
+    else carry = JSON.parse(sessionStorage.getItem(cfg.carryKey) || "null");
+  } catch (e) {}
+  if (carry) cfg.drive = carry.drive;
+
   // Signed in or signed out, as the server decided (seedsSession).
-  if (cfg.seedSession) {
+  if (carry) {
+    // as the app left it
+  } else if (cfg.seedSession) {
     try { localStorage.setItem(authKey, JSON.stringify(session)); } catch (e) {}
   } else {
     try { localStorage.removeItem(authKey); } catch (e) {}
@@ -382,6 +441,17 @@ function stub(cfg, rules) {
         return resp;
       });
     }
+    // &fail=delete and &billing=active go with each delete as headers; the page stops asking for the
+    // failure after the first refused delete, so a second confirm succeeds.
+    if (req.url === location.origin + "/api/delete-account") {
+      var told = new Headers(req.headers);
+      if (cfg.fail === "delete") told.set("x-preview-fail", "delete");
+      if (cfg.billing) told.set("x-preview-billing", cfg.billing);
+      return realFetch(input, Object.assign({}, init, { headers: told })).then(function (resp) {
+        if (!resp.ok && cfg.fail === "delete") cfg.fail = "";
+        return resp;
+      });
+    }
     if (req.url.indexOf(cfg.supabaseUrl) !== 0) return realFetch(input, init);
     var headers = new Headers(req.headers);
     if (cfg.fail) headers.set("x-preview-fail", cfg.fail);
@@ -417,7 +487,8 @@ function stub(cfg, rules) {
   var BOOT_MS = 90000;
   var GOAL = "Play college soccer in the US";
   var failing = cfg.fail === "pathway";
-  var facts = { path: [] };
+  var failingDelete = cfg.fail === "delete";
+  var facts = carry ? carry.facts : { path: [] };
 
   function textOf(el) { return ((el && el.textContent) || "").replace(/\s+/g, " ").trim(); }
   function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
@@ -471,7 +542,16 @@ function stub(cfg, rules) {
   function scoutBox() { return one('textarea[aria-label="Talk to your scout…"]'); }
   function scoutSend() { var s = one('button[title="Send"]'); return s && !s.disabled ? s : null; }
   function lastBubble() { var b = all(".msg").filter(visible); return b[b.length - 1] || null; }
+  // Settings and its delete confirmation, by their own markup: the gear's title, the dialog's label,
+  // the confirmation's DELETE field and the role=alert line under it.
+  function settingsButton() { return all('button[title="Settings"]').filter(visible)[0] || null; }
+  function settingsSheet() { return one('[role=dialog][aria-label="Settings"]'); }
+  function deleteField() { return one('input[aria-label="Type DELETE to confirm"]'); }
+  function deleteBox() { var i = deleteField(); return i ? i.parentElement : null; }
+  function confirmButton() { var b = deleteBox(); return (b && withText("button", "Permanently delete", b)[0]) || null; }
+  function deleteAlert() { var b = deleteBox(); return (b && all("[role=alert]", b).filter(visible)[0]) || null; }
   function screenName() {
+    if (settingsSheet()) return deleteBox() ? "Delete confirmation" : "Settings";
     if (goalSetup()) return "GoalSetup";
     if (editor()) return "Passport editor";
     if (authForm()) return "Auth";
@@ -639,10 +719,74 @@ function stub(cfg, rules) {
     }
   }
 
+  function leaveCarry(phase) { try { sessionStorage.setItem(cfg.carryKey, JSON.stringify({ drive: cfg.drive, phase: phase, facts: facts })); } catch (e) {} }
+  async function deleteNumbers() {
+    var s = await store();
+    facts.del.calls = s.deleteCalls - facts.del.callsBefore; facts.del.rows = s.storeRowsForUser; facts.del.otherRows = s.otherRows;
+  }
+  // Taps "Permanently delete" twice at once, as a double tap does (the second tap lands before React
+  // re-renders), and notes what the button says while the request runs. The carry is left first:
+  // on success the app reloads the page, and the drive goes on there.
+  async function confirmDelete() {
+    var b = await until(function () { var x = confirmButton(); return x && !x.disabled && x; }, "'Permanently delete' to be enabled after typing DELETE");
+    leaveCarry("deleting");
+    b.click(); b.click();
+    await pause(0);
+    facts.del.busy = textOf(b) + (b.disabled ? " (disabled)" : " (ENABLED)");
+    leaveCarry("deleting");
+  }
+  async function deleteAccount() {
+    if (cfg.buildPlan) await goal(false);
+    await until(function () { return settingsButton() && !goalSetup() && (home() || scoutPane()); }, "the signed-in app's Settings button");
+    await passCheckin();
+    reached(screenName());
+    var start = await store();
+    facts.del = { rowsBefore: start.storeRowsForUser, callsBefore: start.deleteCalls };
+    settingsButton().click();
+    var sheet = await until(settingsSheet, "the Settings sheet");
+    reached("Settings");
+    facts.del.settingsScroll = scrollNow(sheet);
+    (await until(function () { return withText("button", "Delete account", settingsSheet())[0]; }, "Settings' 'Delete account' button")).click();
+    var field = await until(deleteField, "the delete confirmation");
+    reached("Delete confirmation");
+    deleteBox().scrollIntoView({ block: "center" });
+    facts.del.confirmScroll = scrollNow(settingsSheet());
+    type(field, "DELETE");
+    await confirmDelete();
+    if (failingDelete || cfg.billing) {
+      // Refused: the line under the field says why, and the sheet stays open.
+      var refused = await until(deleteAlert, "the refusal line under the delete confirmation");
+      facts.del.failAlert = textOf(refused);
+      facts.del.sheetKept = !!(settingsSheet() && deleteBox());
+      if (cfg.billing) { await deleteNumbers(); return; }
+      await confirmDelete();
+    }
+    var shown = await until(deleteAlert, "the app to sign out and reload after the delete");
+    throw new Error("the app to sign out and reload after the delete; it showed: " + textOf(shown));
+  }
+  // The pages after the delete: the app's own reload must land on Auth with the session gone, and so
+  // must one more reload.
+  async function afterDelete() {
+    if (carry.phase === "deleting") {
+      await until(authForm, "the signed-out Auth screen after the delete");
+      reached("Auth");
+      var key = "sb-" + new URL(cfg.supabaseUrl).hostname.split(".")[0] + "-auth-token";
+      facts.del.session = localStorage.getItem(key) ? "KEPT" : "cleared";
+      leaveCarry("reloaded");
+      location.reload();
+      await new Promise(function () {});
+    }
+    facts.del.reload = screenName();
+    await until(authForm, "the Auth screen after a reload");
+    reached("Auth (reloaded)");
+    await deleteNumbers();
+  }
+
   async function run() {
     var d = cfg.drive, scoutDrive = /^scout/.test(d);
     // Any screen the drives know (each drive's own first wait then finds its screen at once).
     await until(function () { return screenName() !== "unknown"; }, "the app's first screen", BOOT_MS);
+    if (d === "deleteaccount") return carry ? afterDelete() : deleteAccount();
     if (d === "signup" || d === "full") await signup();
     if (d === "passport" || d === "full") await passport();
     if (d === "goal" || d === "reloadmid" || d === "full" || (scoutDrive && cfg.buildPlan)) await goal(d === "reloadmid");
@@ -650,6 +794,7 @@ function stub(cfg, rules) {
     if (scoutDrive) await scout(d);
   }
   function finish(err) {
+    try { sessionStorage.removeItem(cfg.carryKey); } catch (e) {}
     facts.error = err ? String(err.message || err) : "";
     facts.screen = screenName();
     if (!facts.scroll) facts.scroll = scrollNow(goalSetup() || editor() || home());
@@ -680,18 +825,18 @@ const appBundle = () => fs.readFileSync(path.join(ROOT, "js", "app.js"), "utf8")
 
 // ---- The Scout handler's services (the header's "HOW IT STAYS OUT OF THE PRODUCT") ----
 
-// The question being answered: its script, every address the handler fetched, and the two
-// stand-ins it is answered by (store, model). Per question, never module state that two questions
-// could share.
-const scoutRun = new AsyncLocalStorage();
+// The request a real handler is answering (a Scout question, or an account delete): every address
+// it fetched and the stand-ins it is answered by (store, and for Scout the model). Per request,
+// never module state that two requests could share.
+const handlerRun = new AsyncLocalStorage();
 
 // The handler's fetch, for this whole process (nothing else here fetches). Inside a question it
 // answers the stand-in Supabase address and Anthropic's messages URL; everything else, and any
 // call outside a question, is refused the way a dead network refuses: a rejected TypeError.
 function serviceFetch(input, init) {
-  const run = scoutRun.getStore();
+  const run = handlerRun.getStore();
   const url = typeof input === "string" ? input : (input && input.url) || String(input);
-  const to = !run ? "refused" : url === ANTHROPIC_MESSAGES ? "model" : url.startsWith(STAND_IN_SUPABASE + "/") ? "store" : "refused";
+  const to = !run ? "refused" : url === ANTHROPIC_MESSAGES && run.model ? "model" : url.startsWith(STAND_IN_SUPABASE + "/") ? "store" : "refused";
   if (run) run.calls.push({ url, to });
   if (to === "model") return Promise.resolve(run.model(init));
   if (to === "store") return run.store(url, init);
@@ -699,19 +844,19 @@ function serviceFetch(input, init) {
   return Promise.reject(new TypeError("fetch failed: the preview sends nothing out (" + url + ")"));
 }
 
-// api/scout.js, imported once, after its environment points at the stand-ins (some of it is read
-// when the module loads).
-let scoutModule = null;
-function scoutHandler() {
-  if (!scoutModule) {
+// A handler in api/ (scout.js, delete-account.js), imported once, after the environment points at
+// the stand-ins (some of it is read when a module loads).
+const handlerModules = {};
+function realHandler(file) {
+  if (!handlerModules[file]) {
     process.env.SUPABASE_URL = STAND_IN_SUPABASE;
     process.env.SUPABASE_SERVICE_KEY = "stand-in";
     process.env.ANTHROPIC_API_KEY = "stand-in";
     delete process.env.SCOUT_FALLBACK_API_KEY;
     globalThis.fetch = serviceFetch;
-    scoutModule = import(pathToFileURL(path.join(ROOT, "api", "scout.js")).href).then((m) => m.default);
+    handlerModules[file] = import(pathToFileURL(path.join(ROOT, "api", file)).href).then((m) => m.default);
   }
-  return scoutModule;
+  return handlerModules[file];
 }
 
 // The stand-in for Anthropic's Messages API. The classifier's system prompt is the only one that
@@ -751,6 +896,8 @@ function createPreview({ localise = localiseLibraries } = {}) {
   const state = { profiles: [defaultProfile()], athletes: [defaultAthlete()], pathway_plan: [], outreach_targets: [], athlete_benchmarks: [] };
   const vendorFiles = {};
   let signedUp = false;
+  // The athlete's auth user: gone once the auth admin delete behind /api/delete-account succeeds.
+  let deleted = false;
 
   function send(res, status, body) {
     if (body === undefined) { res.writeHead(status).end(); return; }
@@ -771,6 +918,8 @@ function createPreview({ localise = localiseLibraries } = {}) {
     if (op === "eq") return String(value) === arg;
     if (op === "neq") return String(value) !== arg;
     if (op === "is") return arg === "null" ? value == null : String(value) === arg;
+    // like.<pattern>, PostgREST's * standing for % (the scout_response_cache deletes use it).
+    if (op === "like") return value != null && new RegExp("^" + arg.split(/[*%]/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$").test(String(value));
     if (op === "in") return arg.replace(/^\(|\)$/g, "").split(",").map((x) => x.replace(/^"|"$/g, "")).includes(String(value));
     if (["lt", "lte", "gt", "gte"].includes(op)) {
       if (value == null) return false;
@@ -811,7 +960,12 @@ function createPreview({ localise = localiseLibraries } = {}) {
     return { access_token: token, refresh_token: "preview", token_type: "bearer", expires_in: 86400, expires_at: now + 86400, user: userObj() };
   }
 
-  function handleAuth(req, res, sub, body) {
+  function handleAuth(req, res, sub, body, run) {
+    if (sub === "/auth/v1/admin/users/" + USER_ID && req.method === "DELETE") return adminDeleteUser(res, run);
+    // What Supabase answers a token whose user no longer exists.
+    if (deleted && (sub === "/auth/v1/user" || sub === "/auth/v1/token")) {
+      return send(res, 403, { code: 403, error_code: "user_not_found", msg: "User from sub claim in JWT does not exist" });
+    }
     if (sub === "/auth/v1/signup" && req.method === "POST") {
       signedUp = true;
       if (!state.profiles.find(p => p.id === USER_ID)) state.profiles.push(defaultProfile());
@@ -885,20 +1039,48 @@ function createPreview({ localise = localiseLibraries } = {}) {
     if (!ath) { ath = defaultAthlete(); state.athletes.push(ath); }
     return ath;
   }
+  // Reads only: athlete() would put a row back for a deleted account.
   function storeFacts() {
-    return { hasPlan: state.pathway_plan.some((p) => Array.isArray(p.milestones) && p.milestones.length > 0), signedUp, hasSport: !!athlete().sport };
+    const ath = state.athletes.find((x) => x.id === USER_ID);
+    return { hasPlan: state.pathway_plan.some((p) => Array.isArray(p.milestones) && p.milestones.length > 0), signedUp, hasSport: !!(ath && ath.sport), deleted };
+  }
+  // deleteaccount's starting store: the athlete with a Passport and, around it, the rows a delete
+  // must take (a Scout chat, a target, a benchmark, a photo in each bucket, a cached Scout reply of
+  // each key shape), and a second athlete's rows that must stay. A deleted account comes back first.
+  function seedForDelete() {
+    if (deleted || !state.profiles.some((p) => p.id === USER_ID)) {
+      state.profiles = state.profiles.filter((p) => p.id !== USER_ID).concat(defaultProfile());
+      deleted = false;
+    }
+    Object.assign(state.profiles.find((p) => p.id === USER_ID), { full_name: "Test Athlete", plan: "free", stripe_customer_id: null, cancel_at_period_end: false });
+    Object.assign(athlete(), { sport: "Soccer", position: "Midfielder", club_name: "Test FC", country: "Canada" });
+    const mine = (table, row) => { state[table] = (state[table] || []).filter((r) => r.preview_seed !== row.preview_seed).concat(row); };
+    mine("scout_history", { preview_seed: "chat", id: crypto.randomUUID(), user_id: USER_ID, messages: [{ role: "user", content: "Which clubs fit me?" }], created_at: createdAt() });
+    mine("outreach_targets", { preview_seed: "target", id: crypto.randomUUID(), user_id: USER_ID, name: "Northfield College Soccer", status: "researching" });
+    mine("athlete_benchmarks", { preview_seed: "benchmark", id: crypto.randomUUID(), athlete_id: USER_ID, metric: "sprint_30m", value: 4.3 });
+    mine("scout_response_cache", { preview_seed: "replay", cache_key: "req:" + USER_ID + ":r1", response: {} });
+    mine("scout_response_cache", { preview_seed: "scoped", cache_key: "career_advice:en:standard:u:" + USER_ID + "|fp:which clubs fit me", response: {} });
+    mine("storage_objects", { preview_seed: "avatar", bucket_id: "avatars", name: USER_ID + "/avatar.jpg" });
+    mine("storage_objects", { preview_seed: "post", bucket_id: "post-images", name: USER_ID + "/post.jpg" });
+    if (!state.profiles.some((p) => p.id === OTHER_ID)) state.profiles.push({ ...defaultProfile(), id: OTHER_ID, full_name: "Other Athlete" });
+    if (!state.athletes.some((a) => a.id === OTHER_ID)) state.athletes.push({ ...defaultAthlete(), id: OTHER_ID, sport: "Basketball" });
+    mine("scout_history", { preview_seed: "other-chat", id: crypto.randomUUID(), user_id: OTHER_ID, messages: [], created_at: createdAt() });
+    mine("scout_response_cache", { preview_seed: "other-replay", cache_key: "req:" + OTHER_ID + ":r1", response: {} });
+    mine("storage_objects", { preview_seed: "other-avatar", bucket_id: "avatars", name: OTHER_ID + "/avatar.jpg" });
   }
   // Puts the store where each drive says it starts (the tool's header). home, today and a page with
   // no drive change nothing: they show what the earlier drives left. A scout drive keeps a plan the
   // store holds; with none it starts where the goal drive does, and builds one.
   function prepareStore(drive) {
+    if (drive === "deleteaccount") seedForDelete();
+    else if (drive && deleted) { state.profiles.push(defaultProfile()); athlete(); deleted = false; }
     if (drive === "signup" || drive === "full") {
       Object.assign(state, { profiles: [defaultProfile()], athletes: [defaultAthlete()], pathway_plan: [], outreach_targets: [], athlete_benchmarks: [] });
-      signedUp = false;
+      signedUp = false; deleted = false;
     }
     if (drive === "passport") { athlete().sport = null; state.pathway_plan = []; }
     if (SCOUT_DRIVES.includes(drive)) state.scout_history = [];
-    if (drive === "goal" || drive === "reloadmid" || (SCOUT_DRIVES.includes(drive) && !storeFacts().hasPlan)) {
+    if (drive === "goal" || drive === "reloadmid" || ((SCOUT_DRIVES.includes(drive) || drive === "deleteaccount") && !storeFacts().hasPlan)) {
       const ath = athlete();
       ath.sport = ath.sport || "Soccer";
       ath.position = ath.position || "Midfielder";
@@ -909,7 +1091,13 @@ function createPreview({ localise = localiseLibraries } = {}) {
   // What the stand-in Supabase answers: the page's requests (through /__sb/) and the Scout
   // handler's own (through serviceFetch) alike. `run` is the question being answered, or null.
   function supabase(req, res, sub, params, body, run) {
-    if (sub.startsWith("/auth/v1/")) return handleAuth(req, res, sub, body);
+    if (sub.startsWith("/auth/v1/")) return handleAuth(req, res, sub, body, run);
+    if (sub.startsWith("/storage/v1/")) return storage(req, res, sub, body);
+    // &billing=active: the subscription started after Settings opened, so it is there when the
+    // delete handler reads the athlete's billing (and from then on).
+    if (run && run.billing && sub === "/rest/v1/profiles") {
+      Object.assign(state.profiles.find((p) => p.id === USER_ID) || {}, { plan: "pro", stripe_customer_id: "cus_preview_active", cancel_at_period_end: false });
+    }
     if (sub.startsWith("/rest/v1/rpc/")) {
       const rpc = sub.replace("/rest/v1/rpc/", "").split("?")[0];
       console.log("rpc " + rpc);
@@ -929,8 +1117,56 @@ function createPreview({ localise = localiseLibraries } = {}) {
       return { allowed: true, used: run && run.last ? limit : 1, limit };
     }
     if (name === "reserve_free_ai_question") return { allowed: true, used: 1, limit: Number(args.p_lifetime_limit) || 0 };
+    if (name === "admin_delete_profile_data") {
+      // What the function deletes (migration 027, and 168's private events): the rows that do not
+      // cascade from profiles.
+      const id = String(args.p_target || "");
+      const drop = (table, test) => { state[table] = (state[table] || []).filter((r) => !test(r)); };
+      ["athletes", "coaches", "agents"].forEach((t) => drop(t, (r) => r.id === id));
+      drop("parent_links", (r) => r.parent_id === id || r.athlete_id === id);
+      drop("scout_history", (r) => r.user_id === id);
+      drop("events", (r) => r.created_by === id && r.visibility === "private");
+    }
     return null;
   }
+  // The auth admin delete: once with &fail=delete it answers 500, as a Supabase outage does.
+  // Otherwise the user goes, and with it every row whose own column holds the id (the cascade).
+  function adminDeleteUser(res, run) {
+    if (run && run.fail) { run.failed = true; return send(res, 500, { msg: "preview: auth delete failed on purpose" }); }
+    deleted = true; signedUp = false;
+    Object.keys(state).forEach((t) => {
+      if (t !== "storage_objects" && t !== "error_log") state[t] = state[t].filter((r) => !Object.values(r).includes(USER_ID));
+    });
+    return send(res, 200, {});
+  }
+  // Storage's list and delete (api/_erasure.js's deleteStoragePrefix): files as { bucket_id, name }.
+  function storage(req, res, sub, body) {
+    let args = {};
+    try { args = JSON.parse(body || "{}") || {}; } catch (e) {}
+    const files = state.storage_objects || (state.storage_objects = []);
+    const listed = /^\/storage\/v1\/object\/list\/([a-z-]+)$/.exec(sub);
+    if (listed && req.method === "POST") {
+      const prefix = String(args.prefix || "") + "/";
+      return send(res, 200, files.filter((f) => f.bucket_id === listed[1] && f.name.startsWith(prefix)).map((f) => ({ name: f.name.slice(prefix.length) })));
+    }
+    const bucket = /^\/storage\/v1\/object\/([a-z-]+)$/.exec(sub);
+    if (bucket && req.method === "DELETE") {
+      const paths = Array.isArray(args.prefixes) ? args.prefixes : [];
+      const gone = files.filter((f) => f.bucket_id === bucket[1] && paths.includes(f.name));
+      state.storage_objects = files.filter((f) => !gone.includes(f));
+      return send(res, 200, gone);
+    }
+    return send(res, 400, { message: "preview: storage call not stood in: " + req.method + " " + sub });
+  }
+  // Every row in the store naming the athlete (any value, nested ones too: a cache key, a file's
+  // path), plus the auth user while it exists. error_log is left out: the handler writes the id into
+  // a failure's detail, and that is counted on its own (errorLogRows).
+  function rowsFor(id) {
+    let n = id === USER_ID && !deleted ? 1 : 0;
+    Object.keys(state).forEach((t) => { if (t !== "error_log") n += state[t].filter((r) => JSON.stringify(r).includes(id)).length; });
+    return n;
+  }
+  function errorLogRows(id) { return (state.error_log || []).filter((r) => JSON.stringify(r).includes(id)).length; }
   // One of the handler's own Supabase requests, answered by the code above, in this process.
   function storeAnswer(url, init, run) {
     const u = new URL(url);
@@ -969,16 +1205,37 @@ function createPreview({ localise = localiseLibraries } = {}) {
       limit: h["x-preview-limit"] === "1", last: h["x-preview-last"] === "1", calls: [], status: null, answer: null };
     run.store = (url, init) => storeAnswer(url, init, run);
     run.model = (init) => modelAnswer(init, run.script);
-    const scout = await scoutHandler();
+    const scout = await realHandler("scout.js");
     req.body = body;
     try {
-      await inTurn(() => scoutRun.run(run, () => scout(req, vercelResponse(res, run))));
+      await inTurn(() => handlerRun.run(run, () => scout(req, vercelResponse(res, run))));
     } catch (e) {
       console.log("scout handler threw: " + ((e && e.stack) || e));
     }
     if (!res.writableEnded) send(res, 500, { error: "The handler sent no answer (see the preview's log)." });
     scoutRuns.push(run);
     console.log(scoutLine(run));
+  }
+
+  // ---- /api/delete-account: the real handler, its services stood in ----
+  const deleteRuns = [];
+  async function deleteAccountRoute(req, res) {
+    let body;
+    try { const raw = await bodyOf(req); body = raw ? JSON.parse(raw) : undefined; } catch (e) { return send(res, 400, { error: "Invalid JSON body" }); }
+    const run = { fail: req.headers["x-preview-fail"] === "delete", billing: req.headers["x-preview-billing"] === "active", calls: [], status: null, answer: null };
+    run.store = (url, init) => storeAnswer(url, init, run);
+    const del = await realHandler("delete-account.js");
+    req.body = body;
+    try {
+      await handlerRun.run(run, () => del(req, vercelResponse(res, run)));
+    } catch (e) {
+      console.log("delete-account handler threw: " + ((e && e.stack) || e));
+    }
+    if (!res.writableEnded) send(res, 500, { error: "The handler sent no answer (see the preview's log)." });
+    deleteRuns.push(run);
+    const to = (kind) => run.calls.filter((x) => x.to === kind).length;
+    console.log("delete-account " + run.status + (run.fail ? " fail" : "") + (run.billing ? " billing" : "") + " calls: " + to("store") + " store, " + to("refused") +
+      " refused rowsForUser=" + rowsFor(USER_ID) + " errorLogRows=" + errorLogRows(USER_ID));
   }
 
   // Hold/release for drive completion (same pattern as targets)
@@ -992,7 +1249,10 @@ function createPreview({ localise = localiseLibraries } = {}) {
 
   function handler(req, res) {
     const u = new URL(req.url, "http://127.0.0.1");
-    if (u.pathname === "/__store") return send(res, 200, { profiles: state.profiles, athletes: state.athletes, pathway_plan: state.pathway_plan });
+    if (u.pathname === "/__store") {
+      return send(res, 200, { profiles: state.profiles, athletes: state.athletes, pathway_plan: state.pathway_plan,
+        deleteCalls: deleteRuns.length, storeRowsForUser: rowsFor(USER_ID), otherRows: rowsFor(OTHER_ID), errorLogRows: errorLogRows(USER_ID) });
+    }
     if (u.pathname === "/__hold") return hold(res);
     if (u.pathname === "/__release") { [...holds.values()].forEach((d) => d()); return send(res, 204); }
     if (u.pathname.startsWith("/__sb/")) {
@@ -1000,6 +1260,7 @@ function createPreview({ localise = localiseLibraries } = {}) {
       return;
     }
     if (u.pathname === "/api/scout") return askScout(req, res);
+    if (u.pathname === "/api/delete-account") return deleteAccountRoute(req, res);
     if (u.pathname.startsWith("/api/")) return send(res, 200, {});
     if (vendorFiles[u.pathname]) { res.writeHead(200, { "content-type": MIME[".js"] }); return fs.createReadStream(vendorFiles[u.pathname]).pipe(res); }
 
@@ -1016,7 +1277,7 @@ function createPreview({ localise = localiseLibraries } = {}) {
       Object.assign(vendorFiles, local.files);
       console.log("page " + (u.search || "(no query)"));
       const drive = DRIVES.includes(u.searchParams.get("drive")) ? u.searchParams.get("drive") : "";
-      const buildPlan = SCOUT_DRIVES.includes(drive) && !storeFacts().hasPlan;
+      const buildPlan = (SCOUT_DRIVES.includes(drive) || drive === "deleteaccount") && !storeFacts().hasPlan;
       prepareStore(drive);
       const seedSession = seedsSession(drive, storeFacts());
       const failParam = u.searchParams.get("fail");
@@ -1026,7 +1287,9 @@ function createPreview({ localise = localiseLibraries } = {}) {
         theme: u.searchParams.get("theme") || "",
         lang: LANGS.includes(u.searchParams.get("lang")) ? u.searchParams.get("lang") : "",
         today: /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get("today") || "") ? u.searchParams.get("today") : "",
-        fail: failParam === "pathway" ? "pathway" : "",
+        fail: failParam === "pathway" || failParam === "delete" ? failParam : "",
+        billing: u.searchParams.get("billing") === "active" ? "active" : "",
+        carryKey: CARRY_KEY,
         overflow: u.searchParams.get("overflow") === "1",
         model: SCRIPTS.includes(modelParam) ? modelParam : drive === "scoutinvent" ? "step" : "",
         limit: u.searchParams.get("limit") === "1" || drive === "scoutlimit",
@@ -1038,7 +1301,7 @@ function createPreview({ localise = localiseLibraries } = {}) {
     });
   }
 
-  return { handler, state, scoutRuns };
+  return { handler, state, scoutRuns, deleteRuns, rowsFor };
 }
 
 if (require.main === module) {
@@ -1046,5 +1309,5 @@ if (require.main === module) {
   server.listen(Number(process.argv[2]) || 0, "127.0.0.1", () => console.log("Onboarding preview on http://127.0.0.1:" + server.address().port + "/golsz-app.html"));
 }
 
-module.exports = { createPreview, pageWithStub, stubCall, stub, homeCounts, labelsShown, driveTitle, scrollBoxes, worstScroll, seedsSession, DRIVES, USER_ID, defaultProfile, defaultAthlete,
+module.exports = { createPreview, pageWithStub, stubCall, stub, homeCounts, labelsShown, driveTitle, scrollBoxes, worstScroll, seedsSession, DRIVES, USER_ID, OTHER_ID, CARRY_KEY, defaultProfile, defaultAthlete,
   cardSentence, promptFacts, scriptedReply, scoutWait, scoutLine, serviceFetch, SCOUT_DRIVES, SCRIPTS, SCOUT_SPACING_MS, ANTHROPIC_MESSAGES, STAND_IN_SUPABASE, INVENTED_STEP };

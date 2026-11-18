@@ -373,8 +373,8 @@ const I18N = {
     settings_danger_zone: "DANGER ZONE", settings_delete_account: "Delete account",
     settings_your_data: "YOUR DATA", settings_export_data: "Download my data", settings_export_sub: "Everything GOLSZ holds about you, as a JSON file.",
     settings_export_busy: "Preparing your file…", settings_export_done: "Downloaded.", settings_export_partial: "Downloaded — but part of it could not be read. The file lists what was missed under _errors.", settings_export_empty_note: "Downloaded. {n} sections came back empty — the file lists them under _zero_row_sections.", settings_export_err: "Couldn't prepare your file — try again.",
-    settings_delete_warning: "This permanently deletes your account, profile, and uploaded photos. This cannot be undone. Type DELETE to confirm.",
-    settings_delete_confirm_ph: "Type DELETE to confirm", settings_delete_confirm_btn: "Permanently delete", settings_delete_cancel_first: "You have an active subscription. Cancel it first in Manage billing above — deleting your account here would not stop Stripe charging you, and you would lose the only screen that can.",
+    settings_delete_warning: "This permanently deletes your account and everything in it: your Passport and results, your goal and plan, Scout chats, messages, posts and uploaded photos. This cannot be undone. Type DELETE to confirm.",
+    settings_delete_confirm_ph: "Type DELETE to confirm", settings_delete_confirm_btn: "Permanently delete", settings_delete_busy: "Deleting…", settings_delete_failed: "Couldn’t delete your account just now. Try again.", settings_delete_cancel_first: "You have an active subscription. Cancel it first in Manage billing above — deleting your account here would not stop Stripe charging you, and you would lose the only screen that can.",
     settings_email_sent: "Check {email} for a confirmation link to finish the change.",
     settings_email_err: "Couldn't update email.",
     settings_plan: "PLAN", settings_plan_current: "Current", settings_plan_switch: "Choose",
@@ -760,8 +760,8 @@ const I18N = {
     settings_danger_zone: "ZONE DE DANGER", settings_delete_account: "Supprimer le compte",
     settings_your_data: "VOS DONNÉES", settings_export_data: "Télécharger mes données", settings_export_sub: "Tout ce que GOLSZ détient sur vous, en fichier JSON.",
     settings_export_busy: "Préparation du fichier…", settings_export_done: "Téléchargé.", settings_export_partial: "Téléchargé — mais une partie n'a pas pu être lue. Le fichier liste les manques sous _errors.", settings_export_empty_note: "Téléchargé. {n} sections sont vides — le fichier les liste sous _zero_row_sections.", settings_export_err: "Impossible de préparer le fichier — réessayez.",
-    settings_delete_warning: "Cela supprime définitivement votre compte, votre profil et vos photos. Cette action est irréversible. Tapez DELETE pour confirmer.",
-    settings_delete_confirm_ph: "Tapez DELETE pour confirmer", settings_delete_confirm_btn: "Supprimer définitivement", settings_delete_cancel_first: "Vous avez un abonnement actif. Annulez-le d’abord dans Gérer la facturation ci-dessus — supprimer votre compte ici n’arrêterait pas les prélèvements Stripe, et vous perdriez le seul écran qui le peut.",
+    settings_delete_warning: "Cela supprime définitivement votre compte et tout ce qu’il contient : votre Passport et vos résultats, votre objectif et votre plan, vos conversations avec Scout, vos messages, vos publications et vos photos. Cette action est irréversible. Tapez DELETE pour confirmer.",
+    settings_delete_confirm_ph: "Tapez DELETE pour confirmer", settings_delete_confirm_btn: "Supprimer définitivement", settings_delete_busy: "Suppression…", settings_delete_failed: "Impossible de supprimer votre compte pour le moment. Réessayez.", settings_delete_cancel_first: "Vous avez un abonnement actif. Annulez-le d’abord dans Gérer la facturation ci-dessus — supprimer votre compte ici n’arrêterait pas les prélèvements Stripe, et vous perdriez le seul écran qui le peut.",
     settings_email_sent: "Consultez {email} pour un lien de confirmation afin de finaliser le changement.",
     settings_email_err: "Impossible de mettre à jour l'e-mail.",
     settings_plan: "FORMULE", settings_plan_current: "Actuelle", settings_plan_switch: "Choisir",
@@ -1147,8 +1147,8 @@ const I18N = {
     settings_danger_zone: "ZONA DE PELIGRO", settings_delete_account: "Eliminar cuenta",
     settings_your_data: "TUS DATOS", settings_export_data: "Descargar mis datos", settings_export_sub: "Todo lo que GOLSZ tiene sobre ti, en un archivo JSON.",
     settings_export_busy: "Preparando tu archivo…", settings_export_done: "Descargado.", settings_export_partial: "Descargado — pero parte no se pudo leer. El archivo indica lo que falta en _errors.", settings_export_empty_note: "Descargado. {n} secciones están vacías — el archivo las lista en _zero_row_sections.", settings_export_err: "No se pudo preparar el archivo — inténtalo de nuevo.",
-    settings_delete_warning: "Esto elimina permanentemente tu cuenta, perfil y fotos subidas. No se puede deshacer. Escribe DELETE para confirmar.",
-    settings_delete_confirm_ph: "Escribe DELETE para confirmar", settings_delete_confirm_btn: "Eliminar permanentemente", settings_delete_cancel_first: "Tienes una suscripción activa. Cancélala primero en Gestionar facturación — eliminar tu cuenta aquí no detendría los cobros de Stripe, y perderías la única pantalla que puede hacerlo.",
+    settings_delete_warning: "Esto elimina permanentemente tu cuenta y todo lo que contiene: tu Passport y tus resultados, tu objetivo y tu plan, los chats con Scout, los mensajes, las publicaciones y las fotos subidas. No se puede deshacer. Escribe DELETE para confirmar.",
+    settings_delete_confirm_ph: "Escribe DELETE para confirmar", settings_delete_confirm_btn: "Eliminar permanentemente", settings_delete_busy: "Eliminando…", settings_delete_failed: "No se pudo eliminar tu cuenta ahora. Inténtalo de nuevo.", settings_delete_cancel_first: "Tienes una suscripción activa. Cancélala primero en Gestionar facturación — eliminar tu cuenta aquí no detendría los cobros de Stripe, y perderías la única pantalla que puede hacerlo.",
     settings_email_sent: "Revisa {email} para un enlace de confirmación y completar el cambio.",
     settings_email_err: "No se pudo actualizar el correo.",
     settings_plan: "PLAN", settings_plan_current: "Actual", settings_plan_switch: "Elegir",
@@ -1534,8 +1534,8 @@ const I18N = {
     settings_danger_zone: "ΕΠΙΚΙΝΔΥΝΗ ΖΩΝΗ", settings_delete_account: "Διαγραφή λογαριασμού",
     settings_your_data: "ΤΑ ΔΕΔΟΜΕΝΑ ΣΟΥ", settings_export_data: "Λήψη των δεδομένων μου", settings_export_sub: "Ό,τι κρατά το GOLSZ για σένα, σε αρχείο JSON.",
     settings_export_busy: "Ετοιμάζεται το αρχείο…", settings_export_done: "Έγινε λήψη.", settings_export_partial: "Έγινε λήψη — αλλά ένα μέρος δεν διαβάστηκε. Το αρχείο τα αναφέρει στο _errors.", settings_export_empty_note: "Έγινε λήψη. {n} ενότητες ήταν κενές — το αρχείο τις αναφέρει στο _zero_row_sections.", settings_export_err: "Δεν ήταν δυνατή η προετοιμασία — δοκίμασε ξανά.",
-    settings_delete_warning: "Αυτό διαγράφει οριστικά τον λογαριασμό, το προφίλ και τις φωτογραφίες σας. Δεν αναιρείται. Πληκτρολογήστε DELETE για επιβεβαίωση.",
-    settings_delete_confirm_ph: "Πληκτρολογήστε DELETE για επιβεβαίωση", settings_delete_confirm_btn: "Οριστική διαγραφή", settings_delete_cancel_first: "Έχεις ενεργή συνδρομή. Ακύρωσέ την πρώτα στη Διαχείριση χρεώσεων — η διαγραφή του λογαριασμού εδώ δεν σταματά τις χρεώσεις Stripe, και θα χάσεις τη μόνη οθόνη που μπορεί.",
+    settings_delete_warning: "Αυτό διαγράφει οριστικά τον λογαριασμό σας και ό,τι περιέχει: το Passport και τις μετρήσεις σας, τον στόχο και το πλάνο σας, τις συνομιλίες με τον Scout, τα μηνύματα, τις δημοσιεύσεις και τις φωτογραφίες σας. Δεν αναιρείται. Πληκτρολογήστε DELETE για επιβεβαίωση.",
+    settings_delete_confirm_ph: "Πληκτρολογήστε DELETE για επιβεβαίωση", settings_delete_confirm_btn: "Οριστική διαγραφή", settings_delete_busy: "Διαγραφή…", settings_delete_failed: "Δεν ήταν δυνατή η διαγραφή του λογαριασμού σας αυτή τη στιγμή. Δοκιμάστε ξανά.", settings_delete_cancel_first: "Έχεις ενεργή συνδρομή. Ακύρωσέ την πρώτα στη Διαχείριση χρεώσεων — η διαγραφή του λογαριασμού εδώ δεν σταματά τις χρεώσεις Stripe, και θα χάσεις τη μόνη οθόνη που μπορεί.",
     settings_email_sent: "Ελέγξτε το {email} για σύνδεσμο επιβεβαίωσης για να ολοκληρώσετε την αλλαγή.",
     settings_email_err: "Δεν ήταν δυνατή η ενημέρωση του email.",
     settings_plan: "ΠΑΚΕΤΟ", settings_plan_current: "Τρέχον", settings_plan_switch: "Επιλογή",
@@ -2208,6 +2208,10 @@ function SettingsButton({ openSignal }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
+  // A double tap's second tap arrives before React re-renders the button as
+  // disabled, so `deleteBusy` alone let it send a second request. A ref
+  // changes at once (the same guard as Scout's sendingRef).
+  const deletingRef = useRef(false);
   // P1-5. Non-empty once the server has refused the delete because this
   // parent manages athlete profiles nobody else can sign in to. Holds their
   // names so the second confirmation names the real consequence.
@@ -2589,7 +2593,7 @@ function SettingsButton({ openSignal }) {
   // with 409 until then, so this is a real two-step decision, not a flag the
   // client can quietly set.
   async function deleteAccount(alsoChildren) {
-    if (!sb || deleteBusy || deleteConfirmText.trim().toUpperCase() !== "DELETE") return;
+    if (!sb || deletingRef.current || deleteConfirmText.trim().toUpperCase() !== "DELETE") return;
     // DELETING THE ACCOUNT DOES NOT CANCEL THE SUBSCRIPTION. Stripe knows
     // nothing about this button — the row goes, the customer keeps being
     // charged every month, and the one screen that could have stopped it has
@@ -2607,11 +2611,13 @@ function SettingsButton({ openSignal }) {
       setDeleteErr(t("settings_delete_cancel_first"));
       return;
     }
+    deletingRef.current = true;
     setDeleteBusy(true); setDeleteErr("");
+    const stopped = () => { deletingRef.current = false; setDeleteBusy(false); };
     try {
       const { data: sessionData } = await sb.auth.getSession();
       const token = sessionData && sessionData.session && sessionData.session.access_token;
-      if (!token) throw new Error("Sign in again and retry.");
+      if (!token) throw new Error(t("settings_delete_failed"));
       const res = await fetch("/api/delete-account", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
@@ -2623,24 +2629,28 @@ function SettingsButton({ openSignal }) {
       // deleting a minor's account on an implied consent.
       if (res.status === 409 && data && data.code === "managed_children_present") {
         setBlockingChildren(Array.isArray(data.children) ? data.children : []);
-        setDeleteBusy(false);
+        stopped();
         return;
       }
       // The server's own billing check (state here can be stale).
       if (res.status === 409 && data && data.code === "active_subscription") {
         setDeleteErr(t("settings_delete_cancel_first"));
-        setDeleteBusy(false);
+        stopped();
         return;
       }
-      if (!res.ok) throw new Error((data && data.error) || "Couldn't delete the account.");
-      // The account is gone server-side — sign out this client's own
-      // stale session and reload straight to a clean signed-out state.
-      await sb.auth.signOut();
+      // The server's own words are English; the athlete reads their language.
+      if (!res.ok) throw new Error(t("settings_delete_failed"));
+      // The account is gone server-side, and its sessions with it. Sign out
+      // on this device only: a global sign-out first asks the server, and
+      // supabase-js keeps the stored session when that call fails (anything
+      // but 401/403/404), so the reload would come back signed in to an
+      // account that no longer exists.
+      await sb.auth.signOut({ scope: "local" });
       window.location.href = window.location.pathname;
     } catch (e) {
       console.error("GOLSZ delete account error:", e);
-      setDeleteErr(userErrorText(e, t, "err_generic"));
-      setDeleteBusy(false);
+      setDeleteErr(userErrorText(e, t, "settings_delete_failed"));
+      stopped();
     }
   }
 
@@ -3062,7 +3072,7 @@ function SettingsButton({ openSignal }) {
                       )}
                       <input value={deleteConfirmText} onChange={(e) => setDeleteConfirmText(e.target.value)} aria-label={t("settings_delete_confirm_ph")} placeholder={t("settings_delete_confirm_ph")}
                         style={{ width: "100%", background: C.pitch, border: `1px solid ${C.line2}`, borderRadius: 9, color: C.chalk, padding: "10px 12px", fontSize: 13.5, fontFamily: "inherit", outline: "none", marginBottom: 8, boxSizing: "border-box" }} />
-                      {deleteErr && <div style={{ fontSize: 11.5, color: C.amber, marginBottom: 8 }}>{deleteErr}</div>}
+                      {deleteErr && <div role="alert" style={{ fontSize: 12, color: C.warnText, fontWeight: 700, lineHeight: 1.4, marginBottom: 8 }}>{deleteErr}</div>}
                       {blockingChildren.length > 0 && (
                         <div style={{ background: C.pitch, border: `1px solid ${C.amberBorder}`, borderRadius: 10, padding: 12, marginBottom: 10 }}>
                           <div style={{ fontSize: 12, fontWeight: 800, color: C.warnText, marginBottom: 6 }}>{t("delete_children_title")}</div>
@@ -3076,7 +3086,7 @@ function SettingsButton({ openSignal }) {
                             <button onClick={() => deleteAccount(true)} disabled={deleteBusy} style={{
                               background: C.amber, color: C.ink, border: "none", borderRadius: 9, padding: "8px 12px",
                               fontWeight: 800, fontSize: 12, cursor: deleteBusy ? "default" : "pointer", fontFamily: "inherit", opacity: deleteBusy ? 0.5 : 1,
-                            }}>{deleteBusy ? t("events_saving") : t("delete_children_confirm")}</button>
+                            }}>{deleteBusy ? t("settings_delete_busy") : t("delete_children_confirm")}</button>
                             <button onClick={() => { setBlockingChildren([]); setDeleteOpen(false); setDeleteConfirmText(""); }} style={{
                               background: "transparent", color: C.slate, border: `1px solid ${C.line2}`, borderRadius: 9,
                               padding: "8px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
@@ -3089,7 +3099,7 @@ function SettingsButton({ openSignal }) {
                           flex: 1, background: C.amber, color: C.ink, border: "none", borderRadius: 9, padding: "9px",
                           fontWeight: 800, fontSize: 12.5, cursor: (deleteBusy || deleteConfirmText.trim().toUpperCase() !== "DELETE") ? "default" : "pointer",
                           fontFamily: "inherit", opacity: (deleteBusy || deleteConfirmText.trim().toUpperCase() !== "DELETE") ? 0.5 : 1,
-                        }}>{deleteBusy ? t("events_saving") : t("settings_delete_confirm_btn")}</button>
+                        }}>{deleteBusy ? t("settings_delete_busy") : t("settings_delete_confirm_btn")}</button>
                         <button onClick={() => { setDeleteOpen(false); setDeleteConfirmText(""); setDeleteErr(""); }} style={{
                           background: "transparent", color: C.slate, border: `1px solid ${C.line2}`, borderRadius: 9,
                           padding: "9px 14px", fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",

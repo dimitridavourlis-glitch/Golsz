@@ -37,7 +37,9 @@ const path = require("path");
 const PAGES = ["drive=signup", "drive=passport", "drive=goal", "drive=home", "drive=reloadmid",
   "drive=goal&fail=pathway", "drive=full", "drive=today", "drive=goal&overflow=1",
   "drive=scouttoday&model=honest", "drive=scoutinvent&model=date", "drive=scoutinvent&model=step",
-  "drive=scoutinvent&model=count", "drive=scoutlimit", "drive=scoutlast"];
+  "drive=scoutinvent&model=count", "drive=scoutlimit", "drive=scoutlast",
+  // Last, because the plain one deletes the account (the next deleteaccount page brings it back).
+  "drive=deleteaccount&billing=active", "drive=deleteaccount&fail=delete", "drive=deleteaccount"];
 const DRIVE_WAIT_MS = 180000;
 
 function option(name, fallback) { const i = process.argv.indexOf("--" + name); return i === -1 ? fallback : process.argv[i + 1]; }

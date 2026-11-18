@@ -115,7 +115,9 @@ async function runStub(cfg, requests, respond = () => new Response("[]")) {
   for (const d of DRIVES) {
     ok((await call(port, "GET", "/golsz-app.html?drive=" + d)).text.includes('"drive":"' + d + '"'), "drive=" + d + " reaches page config");
   }
-  ok(DRIVES.join() === "signup,passport,goal,home,today,reloadmid,full,scouttoday,scoutinvent,scoutlimit,scoutlast", "the drives are the ones the header lists");
+  ok(DRIVES.join() === "signup,passport,goal,home,today,reloadmid,full,scouttoday,scoutinvent,scoutlimit,scoutlast,deleteaccount", "the drives are the ones the header lists");
+  ok((await call(port, "GET", "/golsz-app.html?drive=deleteaccount&fail=delete&billing=active")).text.includes('"fail":"delete","billing":"active"'), "fail=delete and billing=active reach page config");
+  ok((await call(port, "GET", "/golsz-app.html?billing=yes&fail=other")).text.includes('"fail":"","billing":""'), "an unknown fail or billing value is dropped");
   ok((await call(port, "GET", "/golsz-app.html?drive=reloadmid2")).text.includes('"drive":""'), "an unknown drive (the old reloadmid2) drives nothing");
   ok((await call(port, "GET", "/golsz-app.html?today=2026-11-15")).text.includes('"today":"2026-11-15"'), "today param reaches page config");
   ok((await call(port, "GET", "/golsz-app.html?today=tomorrow")).text.includes('"today":""'), "a today that is not YYYY-MM-DD is dropped");
@@ -197,7 +199,8 @@ async function runStub(cfg, requests, respond = () => new Response("[]")) {
 
   // ---- The pure rules the page reports with ----
   ok(seedsSession("signup", { hasPlan: true }) === false && seedsSession("full", { signedUp: true }) === false, "seedsSession: signup and full are signed out whatever the store holds");
-  ok(["passport", "goal", "home", "today", "reloadmid"].concat(SCOUT_DRIVES).every((d) => seedsSession(d, {}) === true), "seedsSession: the other drives are signed in");
+  ok(["passport", "goal", "home", "today", "reloadmid", "deleteaccount"].concat(SCOUT_DRIVES).every((d) => seedsSession(d, {}) === true), "seedsSession: the other drives are signed in");
+  ok(seedsSession("", { deleted: true, hasPlan: true, signedUp: true, hasSport: true }) === false, "seedsSession: a deleted account is never signed in again by a page with no drive");
   ok(seedsSession("", {}) === false && seedsSession("", { hasPlan: true }) && seedsSession("", { signedUp: true }) && seedsSession("", { hasSport: true }), "seedsSession: no drive follows the store");
 
   // Home draws each cell as a heading and a done/total value: the total is what counts.
@@ -270,6 +273,7 @@ async function runStub(cfg, requests, respond = () => new Response("[]")) {
   ok(call0.includes('"What should I do today?"') && S.isTodayQuestion("What should I do today?"), "the scout drives ask what api/scout.js's own rule calls a today question");
   const runner = fs.readFileSync(path.join(__dirname, "..", "tools", "run-onboarding-chrome.cjs"), "utf8");
   ok(SCOUT_DRIVES.every((d) => runner.includes('"drive=' + d)), "tools/run-onboarding-chrome.cjs runs every scout drive");
+  ok(["deleteaccount&billing=active", "deleteaccount&fail=delete", "deleteaccount\""].every((q) => runner.includes('"drive=' + q)), "tools/run-onboarding-chrome.cjs runs the three delete pages");
   // A stuck step says FAILED in the title before the server answers the hold image on its own (the
   // page then finishes loading, and the browser tool takes its picture) and before the runner stops
   // reading the title.
@@ -508,6 +512,54 @@ async function runStub(cfg, requests, respond = () => new Response("[]")) {
   ok(hash(fs.readFileSync(appPath, "utf8")) === beforeHash && hash(fs.readFileSync(sourcePath, "utf8")) === sourceHash, "golsz-app.html and golsz-app.jsx unchanged at the end");
   ok(fs.readFileSync(scoutPath, "utf8") === SCOUT, "api/scout.js unchanged at the end");
   ok(spawned.length === 0, "no child process (npm pack) started: " + spawned.join("; "));
+  // ---- deleteaccount: its starting store, the real /api/delete-account against it, its selectors ----
+  {
+    const d = await fresh();
+    const store = async () => JSON.parse((await call(d.port, "GET", "/__store")).text);
+    const del = (headers = {}) => call(d.port, "POST", "/api/delete-account", { headers: { "content-type": "application/json", authorization: "Bearer preview", ...headers }, body: JSON.stringify({ confirm: true }) });
+    const page = await call(d.port, "GET", "/golsz-app.html?drive=deleteaccount&billing=active");
+    ok(seeded(page.text) && page.text.includes('"buildPlan":true'), "deleteaccount starts signed in and, with no plan in the store, builds one first");
+    const s0 = await store(), st = d.p.state;
+    const ath = st.athletes.find((x) => x.id === USER_ID) || {};
+    ok(ath.sport === "Soccer" && ath.club_name === "Test FC" && ath.country === "Canada" && (st.profiles.find((x) => x.id === USER_ID) || {}).full_name === "Test Athlete", "deleteaccount: a Passport on file");
+    ok(st.scout_history.some((r) => r.user_id === USER_ID) && st.outreach_targets.some((r) => r.user_id === USER_ID) && st.athlete_benchmarks.some((r) => r.athlete_id === USER_ID), "deleteaccount: a Scout chat, a target and a benchmark of the athlete's");
+    ok(["avatars", "post-images"].every((b) => st.storage_objects.some((f) => f.bucket_id === b && f.name.startsWith(USER_ID + "/"))) && st.scout_response_cache.filter((r) => r.cache_key.includes(USER_ID)).length === 2, "deleteaccount: a file in each bucket and a cached reply of each key shape");
+    ok(s0.storeRowsForUser === 10 && s0.otherRows === 5 && s0.deleteCalls === 0, "deleteaccount: 10 rows name the athlete (auth user included), 5 another athlete");
+    const refused = await del({ "x-preview-billing": "active" });
+    ok(refused.status === 409 && JSON.parse(refused.text).code === "active_subscription", "billing=active: the real handler answers 409 active_subscription");
+    const s1 = await store();
+    ok(s1.storeRowsForUser === 10 && s1.otherRows === 5 && s1.deleteCalls === 1, "billing=active: nothing is removed");
+    await call(d.port, "GET", "/golsz-app.html?drive=deleteaccount&fail=delete");
+    const failed = await del({ "x-preview-fail": "delete" });
+    const s2 = await store();
+    ok(failed.status === 502 && s2.storeRowsForUser > 0 && (st.profiles.find((x) => x.id === USER_ID) || {}).plan === "free", "fail=delete: the handler answers 502 and the account is still there (the reseed put plan free back)");
+    const done = await del();
+    const s3 = await store();
+    ok(done.status === 200 && s3.storeRowsForUser === 0 && s3.otherRows === 5, "a delete leaves no row naming the athlete (files and cached replies included) and the other athlete's 5");
+    ok(d.p.deleteRuns.every((r) => r.calls.length && r.calls.every((c) => c.to === "store")), "the delete handler's every call went to the store");
+    ok((await del()).status === 401, "the deleted athlete's token is refused afterwards (user_not_found)");
+    ok(!seeded((await call(d.port, "GET", "/golsz-app.html")).text), "a page with no drive does not sign the deleted account back in");
+    await call(d.port, "GET", "/golsz-app.html?drive=deleteaccount");
+    ok((await store()).storeRowsForUser === 10, "the next deleteaccount page brings the account back");
+    d.sv.close();
+  }
+  {
+    const tool = fs.readFileSync(path.join(__dirname, "..", "tools", "preview-onboarding.cjs"), "utf8");
+    // What the drive looks for, and the app text it must match (English).
+    for (const [inTool, inApp] of [
+      [`'button[title="Settings"]'`, 'settings_title: "Settings"'], [`'[role=dialog][aria-label="Settings"]'`, 'aria-label={t("settings_title")}'],
+      [`'input[aria-label="Type DELETE to confirm"]'`, 'settings_delete_confirm_ph: "Type DELETE to confirm"'],
+      ['"Delete account"', 'settings_delete_account: "Delete account"'], ['"Permanently delete"', 'settings_delete_confirm_btn: "Permanently delete"'],
+    ]) ok(tool.includes(inTool) && APP.includes(inApp), "the delete drive's " + inTool + " still matches the app (" + inApp + ")");
+    ok(APP.includes('aria-label={t("settings_delete_confirm_ph")}') && APP.includes('title={t("settings_title")}'), "the DELETE field and the gear carry those labels");
+    ok(/\{deleteErr && <div role="alert"/.test(APP), "the delete refusal or failure is a role=alert line in the confirmation");
+    ok((APP.match(/settings_delete_busy: "/g) || []).length === 4 && (APP.match(/settings_delete_failed: "/g) || []).length === 4, "the busy label and the failure line exist in all four languages");
+    ok(/deleteBusy \? t\("settings_delete_busy"\) : t\("settings_delete_confirm_btn"\)/.test(APP), "the confirm button reads Deleting… while the request runs");
+    const fn = APP.slice(APP.indexOf("async function deleteAccount(alsoChildren)"), APP.indexOf("window.location.href = window.location.pathname;"));
+    ok(fn.indexOf("deletingRef.current) ||") === -1 && fn.includes("deletingRef.current ||") && fn.indexOf("deletingRef.current = true") < fn.indexOf('fetch("/api/delete-account"'), "a second tap is stopped by a ref set before the request");
+    ok(fn.includes('sb.auth.signOut({ scope: "local" })'), "success signs out on this device without asking the server (the account is gone)");
+  }
+
   console.log(`\n${pass}/${pass + fail} passed`);
   process.exit(fail ? 1 : 0);
 })();

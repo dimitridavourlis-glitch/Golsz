@@ -1713,6 +1713,25 @@ project, not a from-scratch bootstrap script. The real tables:
   grants let A delete their athletes and profiles rows and insert a profile with plan elite and is_admin true in
   one transaction. 167 revokes INSERT and DELETE on profiles from anon and authenticated (nothing legitimate uses
   them); the live run prints it under "open on live" until it runs.
+- **Delete my account from Settings, in a browser (job 250 t5).** `tools/preview-onboarding.cjs` answers
+  `/api/delete-account` with the REAL handler (with `api/_erasure.js`), its Supabase calls answered by the preview's
+  store: auth user lookup (403 `user_not_found` once deleted), billing read, parent_links, storage list/delete, the
+  `cache_key=like.` deletes, `admin_delete_profile_data` (027 + 168's tables) and the auth admin delete (removes every row
+  whose own column holds the id; files and cached replies only go if the handler deletes them). `drive=deleteaccount`
+  seeds a Passport plus a Scout chat, target, benchmark, a file per bucket, both cache-key shapes and a second athlete's
+  rows, builds a plan if none, opens Settings, types DELETE and double-taps "Permanently delete". The app reloads itself,
+  so the drive continues in the next page from sessionStorage (`CARRY_KEY`; that page's stub leaves the session as the
+  app left it), waits for Auth, reloads once more. Title: `deleteCalls` (this page's), `storeRowsForUser` (auth user
+  included), `otherRows`, `busy`, `session: cleared|KEPT`, `reload`, `settingsScroll`, `confirmScroll`.
+  `&billing=active` (the subscription appears when the handler reads billing: stale client state) must end on the
+  confirmation with the 409 text in a role=alert line; `&fail=delete` (auth delete answers 500 once, handler 502) shows
+  the failure line, then a second confirm succeeds. App fixes found by it: a synchronous double tap sent two requests
+  (now `deletingRef`), the busy label said "Saving…" (now `settings_delete_busy`), the failure line was not role=alert
+  and showed the server's English (now `settings_delete_failed`, 4 languages), the warning now names what is lost, and
+  success signs out with `scope: "local"` (by supabase-js's code, a global sign-out whose server call fails with anything
+  but 401/403/404 keeps the stored session, so the reload would come back signed in to a deleted account; not observed). Recorded run: AI_HANDOFF.md, 2026-11-18. **Known:** the handler's `logError` puts the
+  athlete's id in `error_log.detail` on a failure, and that row outlives the account (the preview prints
+  `errorLogRows`).
 - **Deleting an account leaves nothing of it behind: `tests/test_account_erasure_in_postgres.cjs` (job 250 t4).**
   Both modes. Seeds athletes A and B (and C as the other party) in every public table with a uuid column referencing
   profiles(id)/auth.users(id) or named user_id, athlete_id, author_id, sender_id, recipient_id, follower_id, followed_id,
