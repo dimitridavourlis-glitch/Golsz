@@ -5,19 +5,20 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-Claude Code (AVA job 250, t6-r1-1 attempt 2: 144's indexes carried, 151 never counted, the sync run), 2026-11-18.
+Claude Code (AVA job 250, t6-r1-1 attempt 3: CHANGELOG no longer claims the live check ran), 2026-11-18.
 t1-t6 the same day. Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
 
 ## Current Branch
 `ava/250-an-athlete-s-data-stays-theirs` (AVA commits each step, then merges). Branched from fc303bb (main, job 216).
 
 ## Last Completed Work
-- t6-r1-1 attempt 2. supabase-schema.sql's 144 section carries 144's three indexes verbatim (lines 126-135), incl. the
-  partial unique `athlete_actions_legacy_idx`: without it the carried sync_athlete_actions() (155) raised 42P10 on every
-  call in the test DB. Stale comments fixed (144b ran; 152's pointer; 151's note). The suite (19): 151 never counted
-  (`NEVER_APPLIED`, from a `*** DO NOT APPLY` header, asserted to be 151 alone); (d) unique indexes; `syncRuns()` calls
-  the RPC as athlete A like `sb.rpc("sync_athlete_actions")` (insert, same plan, tick: each ok, one row, updated in
-  place) and reads the index: unique on (user_id, legacy_milestone_id) WHERE legacy_milestone_id IS NOT NULL.
+- t6-r1-1 attempt 3: CHANGELOG.md claimed "A new read-only check confirms the live site follows the same rules" (never
+  run on live; there it would FAIL 167/168). Now: tested on a private copy, live check ready but not run, and 167's
+  self-promotion fix reaches live once its database update is applied. Code and SQL unchanged.
+- t6-r1-1 attempt 2: the 144 section carries 144's three indexes verbatim (lines 126-135), incl. the partial unique
+  `athlete_actions_legacy_idx` (without it the carried sync_athlete_actions() raised 42P10). The suite (19): 151 never
+  counted (`NEVER_APPLIED`, from its `*** DO NOT APPLY` header); (d) unique indexes; `syncRuns()` calls the RPC as A like
+  `sb.rpc("sync_athlete_actions")` (insert, same plan, tick: each ok, one row updated in place) and reads the index.
 - **Positive control** (`node node_modules/.cache/covers-control/control.cjs` via `$AVA_RUN`, 25 s; not committed), each
   on a copy of the schema file: 115 removed -> check() 2 open (its two functions); 133's FK removed -> 1 open
   (moderation_queue.recipient_id); 155 removed -> 1 open (sync_athlete_actions); athlete_actions_legacy_idx removed -> 1
@@ -56,10 +57,10 @@ Job 250 t1-t6 done (build steps). Next: t6-r1-2 (the probe's promise and docs), 
   base policies (each ASSUMED); what a migration made goes in supabase-schema.sql, verbatim.
 
 ## Latest Test / Build Status
-2026-11-18 (t6-r1-1 attempt 2), by name through `$AVA_RUN` (full `npm run check` left to AVA): schema_file_covers 19/19
+2026-11-18 (t6-r1-1 attempt 3; the control above reran the same), by name via `$AVA_RUN`: schema_file_covers 19/19
 (147 applied migrations; 67 functions, 44 person FKs, 89 policies, 2 unique indexes), migration_hygiene 22, action_mirror
 57, no_self_promotion 349, rls_athlete_isolation 639, account_erasure_in_postgres 37, probe_data_ownership 28 (live state:
-2 FAIL of 199, exactly 167 and 168), schema_in_postgres 42, the 11 other suites that read the schema file: all green.
+2 FAIL of 199, exactly 167 and 168), schema_in_postgres 42: all green. (The 11 other schema-reading suites: attempt 2.)
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
