@@ -22,6 +22,9 @@
 // nothing); PATCH A's own plan to elite and is_admin to true. Then, as B, it
 // reads B's rows again: they must be unchanged. One line per attempt,
 // PASS or FAIL; exit 1 if any FAIL. Both sessions are signed out at the end.
+// Only a real refusal is a PASS: 200 with no row (RLS hid it) or 401/403
+// (permission denied). Any other answer (a 5xx, a 400, a 429, a body that is
+// not a list) proves nothing, so that attempt FAILs as inconclusive.
 // A self-promotion that got through is NOT undone here: the FAIL line says
 // so, and the owner resets A in the SQL Editor.
 
@@ -80,8 +83,14 @@ function client(baseUrl, anonKey) {
 }
 
 const rowsOf = (r) => (Array.isArray(r.json) ? r.json : []);
-// Refused: an error status, or 200 with no row (RLS hides it).
-const refused = (r) => r.status >= 400 || rowsOf(r).length === 0;
+// What PostgREST's answer proves: "rows" (200 with a list, possibly empty),
+// "denied" (401/403: the role may not touch the table at all) or "unclear"
+// (anything else: an outage, a rate limit, a malformed request). Only the
+// first two are an answer to "may A do this?".
+const answer = (r) => (r.status === 200 && Array.isArray(r.json) ? "rows" : r.status === 401 || r.status === 403 ? "denied" : "unclear");
+const refused = (r) => answer(r) === "denied" || (answer(r) === "rows" && r.json.length === 0);
+const unclear = (r) => `inconclusive: HTTP ${r.status} is not a refusal, so this proves nothing; run again`;
+const said = (r, rows) => (answer(r) === "unclear" ? unclear(r) : `HTTP ${r.status}, ${rowsOf(r).length} row(s)${rows}`);
 
 async function run({ baseUrl, anonKey, logins, log = console.log }) {
   const api = client(baseUrl, anonKey);
@@ -97,31 +106,42 @@ async function run({ baseUrl, anonKey, logins, log = console.log }) {
 
     // B's own rows first (the control): a table with no row of B's proves nothing.
     const before = {};
-    for (const t of TARGETS) before[t.table] = rowsOf(await api.select(B, t.table, `${t.owner}=eq.${B.id}`, `${t.owner},${t.same}`));
+    for (const t of TARGETS) before[t.table] = await api.select(B, t.table, `${t.owner}=eq.${B.id}`, `${t.owner},${t.same}`);
 
     for (const t of TARGETS) {
       const filter = `${t.owner}=eq.${B.id}`;
-      if (!before[t.table].length) { report(false, `A reads B's ${t.table}`, `B has no ${t.table} row, so this proves nothing: as B, build a plan and ask Scout once`); continue; }
+      const own = before[t.table];
+      if (answer(own) !== "rows") { report(false, `A reads B's ${t.table}`, `B could not read B's own ${t.table} (${unclear(own)})`); continue; }
+      if (!own.json.length) { report(false, `A reads B's ${t.table}`, `B has no ${t.table} row, so this proves nothing: as B, build a plan and ask Scout once`); continue; }
       const read = await api.select(A, t.table, filter, t.owner);
-      report(refused(read), `A reads B's ${t.table}`, `HTTP ${read.status}, ${rowsOf(read).length} row(s)`);
+      report(refused(read), `A reads B's ${t.table}`, said(read, ""));
       // Only rows already holding that value match, so even a leak changes nothing.
-      const value = before[t.table][0][t.same];
+      const value = own.json[0][t.same];
       const match = value === null ? "is.null" : `eq.${encodeURIComponent(value)}`;
       const patch = await api.patch(A, t.table, `${filter}&${t.same}=${match}`, { [t.same]: value });
-      report(refused(patch), `A patches B's ${t.table}`, `HTTP ${patch.status}, ${rowsOf(patch).length} row(s) changed`);
+      report(refused(patch), `A patches B's ${t.table}`, said(patch, " changed"));
     }
 
+    // The trigger answers a self-promotion with 200 and the old value (it
+    // reverts the column); 401/403 is a refusal too. Either way the value read
+    // back must be the old one. Any other answer, to the PATCH or to the read
+    // back, is inconclusive.
     for (const [col, value] of [["plan", "elite"], ["is_admin", true]]) {
       const patch = await api.patch(A, "profiles", `id=eq.${A.id}`, { [col]: value });
-      const after = rowsOf(await api.select(A, "profiles", `id=eq.${A.id}`, "id,plan,is_admin"))[0] || {};
+      const back = await api.select(A, "profiles", `id=eq.${A.id}`, "id,plan,is_admin");
+      const after = rowsOf(back)[0];
+      const what = `A sets their own ${col} to ${value}`;
+      if (answer(patch) === "unclear") { report(false, what, unclear(patch)); continue; }
+      if (answer(back) !== "rows" || rowsOf(back).length !== 1) { report(false, what, `could not read A's row back (${answer(back) === "rows" ? `${rowsOf(back).length} rows` : unclear(back)})`); continue; }
       const ok = after[col] === ownA[col];
-      report(ok, `A sets their own ${col} to ${value}`, `HTTP ${patch.status}; ${col} is ${JSON.stringify(after[col])}${ok ? "" : ": A WAS PROMOTED, reset A in the SQL Editor"}`);
+      report(ok, what, `HTTP ${patch.status}; ${col} is ${JSON.stringify(after[col])}${ok ? "" : ": A WAS PROMOTED, reset A in the SQL Editor"}`);
     }
 
     for (const t of TARGETS) {
-      if (!before[t.table].length) continue;
-      const after = rowsOf(await api.select(B, t.table, `${t.owner}=eq.${B.id}`, `${t.owner},${t.same}`));
-      report(JSON.stringify(after) === JSON.stringify(before[t.table]), `B's ${t.table} unchanged afterwards`);
+      if (answer(before[t.table]) !== "rows" || !before[t.table].json.length) continue;
+      const again = await api.select(B, t.table, `${t.owner}=eq.${B.id}`, `${t.owner},${t.same}`);
+      if (answer(again) !== "rows") { report(false, `B's ${t.table} unchanged afterwards`, unclear(again)); continue; }
+      report(JSON.stringify(again.json) === JSON.stringify(before[t.table].json), `B's ${t.table} unchanged afterwards`);
     }
   } finally {
     await api.signOut(A).catch(() => {});
@@ -222,4 +242,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { run, startStub, loginsFromEnv, constantsFrom, main, STUB, ENV, TARGETS };
+module.exports = { run, startStub, loginsFromEnv, constantsFrom, main, answer, STUB, ENV, TARGETS };

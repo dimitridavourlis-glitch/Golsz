@@ -97,20 +97,26 @@ The rules were proven in a test copy of the database. These three steps check th
 and close the two gaps the tests found. Do them in this order, after job 250 is on `main`.
 
 a. **Run the probe.** Paste all of `supabase-probe-data-ownership.sql` into the SQL Editor and run it. It only
-   reads. It returns one row per check with PASS or FAIL and the evidence. Today expect exactly two FAILs: the
-   rows `167 applied ...` and `168 applied ...`. Any other FAIL: send the row's evidence to the next agent
-   session (it prints the live policy or key so the test copy can be corrected); do not change the database
-   yourself.
+   reads. It returns one row per check with PASS or FAIL and the evidence. Expected today: two FAILs, the rows
+   `167 applied ...` and `168 applied ...`. That expectation is the test copy's, and the test copy matches
+   production only as far as the repo records it (it now carries the parts of migration 126 that live has and an
+   earlier version of this probe missed). So any other FAIL means the live database differs from the repo's
+   record, not necessarily a hole: copy that row (check_name and evidence) into the next agent session, which
+   finds the migration that explains it or reports it as a real gap. Do not change the database for it yourself.
+   167 and 168 are still safe to apply.
 b. **Apply 167, then 168** in the SQL Editor (`supabase-migration-167-no-self-promotion.sql`, then
    `supabase-migration-168-complete-erasure.sql`). Each header has a check to run before, a check to run after,
    and the rollback. **Never run a migration 166:** it was withdrawn (it would have reopened a pending parent
-   link). Then run the probe again: every row should read PASS, including `166 (withdrawn) has not run`.
+   link). Then run the probe again: the 167 and 168 rows should now read PASS, and so should
+   `166 (withdrawn) has not run`. Any FAIL left is one of the other rows from step a: send it on the same way.
 c. **Run the live check.** Make two throwaway athlete accounts on golsz.com (not admins, not linked to each
    other). As the second one, build a plan and ask Scout one question, so it has rows to protect. Then, in a
    terminal in the project folder, set the four variables (their values stay on your machine; the tool never
    prints them) and run the tool:
    `GOLSZ_ISOLATION_A_EMAIL=... GOLSZ_ISOLATION_A_PASSWORD=... GOLSZ_ISOLATION_B_EMAIL=... GOLSZ_ISOLATION_B_PASSWORD=... node tools/check-live-isolation.cjs`
    Every line should read PASS. It only touches those two accounts and signs both out at the end. A FAIL saying
+   "inconclusive" means Supabase did not really answer that attempt (an outage, a rate limit): it proves nothing
+   either way, so run the tool again later; only a full run of PASS lines counts. A FAIL saying
    "A WAS PROMOTED" means the first account got a plan or admin it should not have: reset it with
    `update profiles set plan = 'free', is_admin = false where id = '<id of account A>';` and tell the next session.
    Delete both accounts from Settings afterwards.

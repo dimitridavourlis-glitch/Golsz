@@ -47,6 +47,9 @@ const KEPT_DEIDENTIFIED = {
   "moderation_queue.author_id": "privacy.html section 7: 'moderation records about content you wrote, with the link to your account removed'.",
   "moderation_queue.resolved_by": "An admin resolving another person's moderation record.",
   "moderation_appeals.reviewed_by": "An admin reviewing another person's appeal; the appeal is the appellant's.",
+  "content_reports.reporter_id": "privacy.html section 7 keeps 'reports you made ... with the link to your account removed' (migration 126.11: on delete set null).",
+  "post_reports.reporter_id": "privacy.html section 7 keeps 'reports you made ... with the link to your account removed' (migration 126.11: on delete set null).",
+  "moderation_appeals.user_id": "privacy.html section 7 keeps 'appeals you submitted, with the link to your account removed' (migration 126.11: on delete set null).",
   "verification_requests.reviewed_by": "An admin reviewing another person's verification request.",
   "events.created_by": "Only a PUBLIC event (the admin-curated directory) keeps its row; a private opportunity is planning data and is deleted (migration 168).",
 };

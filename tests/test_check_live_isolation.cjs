@@ -80,6 +80,39 @@ const cli = (args, env) => spawnSync(process.execPath, [TOOL, ...args], { env, e
     } finally { await stub.close(); }
   }
 
+  // ---- an answer that is not a refusal never counts as one (no fail-open) ----
+  // Each case makes one request of A's (or B's) answer with an outage, a rate
+  // limit or a bad request; only that attempt may FAIL, and it says why.
+  for (const [label, status, match, expect] of [
+    ["A's read of B's pathway_plan answers 503", 503, (u, m, who, body) => who === "A" && m === "GET" && /\/pathway_plan\?/.test(u), "A reads B's pathway_plan"],
+    ["A's read of B's profiles answers 400", 400, (u, m, who) => who === "A" && m === "GET" && u.includes(`/profiles?id=eq.${STUB.B.id}`), "A reads B's profiles"],
+    ["A's PATCH of B's scout_history answers 429", 429, (u, m, who) => who === "A" && m === "PATCH" && /\/scout_history\?/.test(u), "A patches B's scout_history"],
+    ["A's self-PATCH of plan answers 503", 503, (u, m, who, body) => who === "A" && m === "PATCH" && /"plan"/.test(body || ""), "A sets their own plan to elite"],
+    ["A's self-PATCH of is_admin answers 500", 500, (u, m, who, body) => who === "A" && m === "PATCH" && /"is_admin"/.test(body || ""), "A sets their own is_admin to true"],
+    ["B's read-back of B's profiles answers 502", 502, (u, m, who, body, n) => who === "B" && m === "GET" && /\/profiles\?/.test(u) && n > 1, "B's profiles unchanged afterwards"],
+  ]) {
+    const stub = await tool.startStub({});
+    const out = [];
+    const real = global.fetch;
+    const seen = {};
+    global.fetch = async (url, init) => {
+      const auth = (init.headers || {}).Authorization || "";
+      const who = auth === `Bearer ${STUB.A.token}` ? "A" : auth === `Bearer ${STUB.B.token}` ? "B" : "anon";
+      const key = `${who} ${init.method} ${String(url).replace(/\?.*$/, "")}`;
+      seen[key] = (seen[key] || 0) + 1;
+      if (match(String(url), init.method, who, init.body, seen[key])) return new Response(JSON.stringify({ message: "stub outage" }), { status });
+      return real(url, init);
+    };
+    try {
+      const results = await tool.run({ baseUrl: stub.baseUrl, anonKey: STUB.anonKey, logins: { A: STUB.A, B: STUB.B }, log: (l) => out.push(l) });
+      ck(`${label}: exactly "${expect}" FAILs`, results.filter((r) => !r.ok).map((r) => r.what), [expect]);
+      ck(`${label}: the line says it proves nothing`, out.some((l) => l.startsWith(`FAIL  ${expect}`) && new RegExp(`HTTP ${status} is not a refusal`).test(l)), true);
+    } finally { global.fetch = real; await stub.close(); }
+  }
+  ck("answer(): 200 with a list is rows", tool.answer({ status: 200, json: [] }), "rows");
+  ck("answer(): 401 and 403 are a refusal", [401, 403].map((st) => tool.answer({ status: st, json: {} })), ["denied", "denied"]);
+  ck("answer(): 400, 404, 429, 500, 503 and 200 without a list prove nothing", [[400, {}], [404, {}], [429, {}], [500, {}], [503, null], [200, { a: 1 }]].map(([st, j]) => tool.answer({ status: st, json: j })), ["unclear", "unclear", "unclear", "unclear", "unclear", "unclear"]);
+
   // ---- a wrong password: an error naming the variables, never the value ----
   {
     const stub = await tool.startStub({});

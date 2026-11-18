@@ -28,7 +28,7 @@ npm run check     # syntax-checks every api/*.js, js/*.js and js/i18n/*.js, then
 npm run compile   # compiles golsz-app.jsx into js/app.js and js/i18n/{fr,es,el}.js
 ```
 
-`npm run check` is the gate before any push. As of 2026-11-18 it runs **150 plain-Node `.cjs` suites, 8,679
+`npm run check` is the gate before any push. As of 2026-11-18 it runs **150 plain-Node `.cjs` suites, 8,705
 assertions** (`node tests/run-all.cjs` prints the current count), no framework — `tests/run-all.cjs` discovers anything matching `test_*.cjs`. Many suites lift
 real expressions out of the source and `eval` them, so they fail when the source changes rather than when a
 mock does. There is no linter.
@@ -1670,7 +1670,11 @@ project, not a from-scratch bootstrap script. The real tables:
   approval-blind `profiles_linked`: in the test database either side of a PENDING `parent_links` row read the
   other's whole profiles row, which production stopped in 126.2. Section "126.2" (before 135) now carries 126.2
   verbatim: `profiles_linked` needs `approved_at is not null` on both sides, and `pending_parent_link_names()` gives
-  each side of a pending link the other's id, name and photo only. The rest of 126 is still not in the file.
+  each side of a pending link the other's id, name and photo only. t6 then carried 126.5, 126.8, 126.11, 126.12,
+  126.14 and 126.15 verbatim (section before 135) and 158's `protect_parent_link_columns()` body (section 158): without
+  them the test database had reports and appeals deleted with their author (live: kept, author nulled), clubs readable
+  by anon, and four SECURITY DEFINER functions production has that it lacked. 126.1, 126.4, 126.6, 126.7, 126.9,
+  126.10 and 126.16 are still not in the file.
   (Attempt 1 of job 250 t2 read the stale policy as a live gap and wrote a migration 166 that would have reopened
   the athlete side; it was withdrawn before merge. Before writing a fix for a gap found here, check the migration
   files: the schema file can be behind production.)
@@ -1698,7 +1702,7 @@ project, not a from-scratch bootstrap script. The real tables:
   bullet below that says "only to starter" predates 048). Also: sign-up metadata claiming plan elite, is_admin,
   admin_role owner and comps gives a free profile with none of them (the real `handle_new_user()`); A and anon
   cannot INSERT a profiles row; a banned athlete cannot unban themselves; every SECURITY DEFINER function anon or
-  authenticated may EXECUTE is on `CALLABLE` with a reason (37 today; trigger functions are refused a direct call),
+  authenticated may EXECUTE is on `CALLABLE` with a reason (38 today; trigger functions are refused a direct call),
   the admin-gated ones are refused to A, and `SERVICE_ONLY` (increment_scout_usage, reserve_scout_question,
   merge_scout_context, admin_delete_profile_data) is not executable by any client role; a moderator (161) changes
   no plan/admin/role/comp/customer column on anyone's row while an owner can. Server side: `extractProfileUpdates`
@@ -1753,9 +1757,11 @@ project, not a from-scratch bootstrap script. The real tables:
   kept naming A: `admin_action_log.target_id` (the log of admin actions on the account) and `content_reports.target_id`
   (reports others made about the profile); kept with A's id nulled: error_log, moderation_queue (author and resolver),
   admin_action_log.admin_id, the reviewer columns of moderation_appeals/verification_requests, and a PUBLIC event's
-  created_by. Reports A made and appeals A filed CASCADE (deleted); privacy.html said they were kept de-identified and
-  now says they are deleted (18 November 2026). Messages cascade on both sender and recipient, so B's message to A goes
-  too; privacy.html now says "the ones you sent and the ones sent to you". Files are not removed by SQL: the suite
+  created_by. Reports A made and appeals A filed stay with A's id nulled (`content_reports`/`post_reports.reporter_id`,
+  `moderation_appeals.user_id`: ON DELETE SET NULL since 126.11, in supabase-schema.sql since t6), as privacy.html says
+  ("reports you made and appeals you submitted, with the link to your account removed"); t4 had changed that line to
+  "deleted" from the stale schema file, and t6 put it back. Messages cascade on both sender and recipient, so B's
+  message to A goes too; privacy.html now says "the ones you sent and the ones sent to you". Files are not removed by SQL: the suite
   shows A's storage.objects rows are still there after the SQL steps, and `test_delete_account.cjs` asserts the handler
   lists and deletes A's folder in avatars and post-images before the auth delete. **Found:** A's private events
   (`events.created_by` ON DELETE SET NULL) outlived the account; migration 168 (NOT YET APPLIED) adds their delete to
@@ -1792,7 +1798,7 @@ and their data goes. Each is proven in the test database, and two tools carry th
   athlete's private events). Run 167, then 168 (OWNER-RUNBOOK.md section 9). **166 was withdrawn and must never
   run** (it would have reopened the athlete side of a pending parent link).
 - **The live probe: `supabase-probe-data-ownership.sql`.** One read-only SELECT over the catalogs, pasted into the
-  SQL Editor; one row per check (area, check_name, PASS/FAIL, evidence), 191 rows in the test database. Areas:
+  SQL Editor; one row per check (area, check_name, PASS/FAIL, evidence), 195 rows in the test database. Areas:
   `rls` (each of t2's 41 relations, plus any other owned table live has), `base policy` (each policy the stand-in
   ASSUMES compared with live, the live text printed in full; every policy on those five base tables; the live
   `is_parent_of()`; `on_auth_user_created`), `profile guard` (the trigger enabled BEFORE UPDATE, its self-editable
@@ -1806,16 +1812,30 @@ and their data goes. Each is proven in the test database, and two tools carry th
   PASS with every migration; in the live state it FAILs exactly the 167 and 168 rows (the union of the three suites'
   `PENDING_FIXES`) and all PASS after `applyPending()`; eight deliberate breakages (RLS off, trigger off, a granted
   service-only function, an open policy, a changed base policy, INSERT granted, a changed ON DELETE, a withdrawn-166
-  policy) FAIL exactly their rows. A FAIL in `base policy` or `foreign key` on live means the stand-in is wrong:
-  copy the printed live text into `tests/fixtures/supabase-stand-in.sql` and rerun the suites.
+  policy) FAIL exactly their rows. Its expected values are the test database's, so they are production's only as far
+  as supabase-schema.sql records production: the first version promised the owner "only 167/168 FAIL" while the file
+  lacked most of the applied 126, which would have failed eight more rows on live (now carried, above). **A FAIL on
+  live other than 167/168 means the repo's record differs from production.** First grep the migration files
+  (`supabase-migration-*.sql`) for the table, policy, key or function: if a migration made it what live prints (as
+  126.11 and 126.12 did), carry that migration's SQL verbatim into `supabase-schema.sql` and rerun the suites. Only
+  what the stand-in itself creates (the seven base tables' columns, keys and base policies, the pre-004
+  `is_parent_of()`, `on_auth_user_created`) is corrected in `tests/fixtures/supabase-stand-in.sql`; never add a table
+  a migration creates there (the harness loads the stand-in first, so the schema file's own `create table` would
+  then meet it). If no migration explains it, it is a live change nobody recorded: a finding for the owner, not a
+  test edit.
 - **The live tool: `tools/check-live-isolation.cjs`.** Signs in to the live project as two throwaway athletes
   (`GOLSZ_ISOLATION_A_EMAIL`/`_A_PASSWORD`, `GOLSZ_ISOLATION_B_EMAIL`/`_B_PASSWORD`; values never printed, refuses
   to start without all four) with the public anon key and address from `js/app.js`. As A: read and PATCH B's
   `pathway_plan`, `scout_history` and `profiles` (the PATCH writes the value B already has), and PATCH A's own plan
   to elite and is_admin to true; then B's rows must be unchanged. A table with no row of B's FAILs as vacuous. Every
-  request is filtered to A's or B's id; both sessions are signed out. `--dry-run` runs the same code against a
-  local stub (127.0.0.1, RLS as production has it). `tests/test_check_live_isolation.cjs`: the dry run prints 11
-  PASS lines; a stub that leaks one rule (`read:`, `patch:`, `promote:`) makes exactly that line FAIL; a wrong
+  request is filtered to A's or B's id; both sessions are signed out. Only a real refusal is a PASS: 200 with no
+  row (RLS hid it) or 401/403; a self-promotion PASSes only when the PATCH answered 200 (the trigger reverted it) or
+  401/403 AND A's row reads back unchanged. Any other answer to an attempt or a read-back (5xx, 400, 429, a body
+  that is not a list) FAILs as "inconclusive" (`answer()`), so an outage can never print PASS. `--dry-run` runs
+  the same code against a local stub (127.0.0.1, RLS as production has it). `tests/test_check_live_isolation.cjs`:
+  the dry run prints 11 PASS lines; a stub that leaks one rule (`read:`, `patch:`, `promote:`) makes exactly that
+  line FAIL; six requests answered 503/400/429/503/500/502 (a read, a PATCH, both self-promotions, B's read-back)
+  each make exactly their line FAIL as inconclusive; a wrong
   password is refused naming the variables, never the value; the CLI refuses without both logins before any
   network; nothing printed holds a stub token or password.
 - **UNVERIFIED until the owner runs them:** the probe and the live tool against production (neither has been run

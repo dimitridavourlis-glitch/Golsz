@@ -6296,6 +6296,377 @@ grant execute on function reserve_trial_question(uuid, int, int) to authenticate
 grant execute on function release_trial_question(uuid) to authenticated;
 
 -- ============================================================
+-- 126.5, 126.8, 126.11, 126.12, 126.14, 126.15) APPLIED — the rest of 126 that
+-- changes who can reach or delete what. See supabase-migration-126-audit-fixes.sql.
+--
+-- Recorded 2026-11-18, AVA job 250 t6. 126 is applied (section 161 below: the
+-- live protect_profile_columns() hashed to 126's body), but this file carried
+-- only 126.2 and 126.3b, so the test database disagreed with production on
+-- rows the live probe (supabase-probe-data-ownership.sql) reads: the reporter
+-- and appeal foreign keys (CASCADE here, SET NULL live), clubs_read (any role
+-- here, signed-in only live), and four SECURITY DEFINER functions. Each
+-- section below is copied verbatim from the migration file, comments included,
+-- in the migration's order. Still not carried: 126.1, 126.4, 126.6, 126.7,
+-- 126.9, 126.10, 126.16 (none of them changes a row the probe reads; 126.16
+-- only takes EXECUTE away from anon).
+-- ============================================================
+
+-- 126.5 — Like counts have been stuck at zero for everyone else's posts.
+--
+-- THE DEFECT
+-- _post_likes_sync() is the AFTER INSERT/DELETE trigger on post_likes that
+-- keeps posts.likes_count honest ("instead of trusting the client", as its
+-- own comment says). It was declared `language plpgsql` with no `security
+-- definer` — the only function in this entire schema without it.
+--
+-- So its `update posts set likes_count = ...` runs as the LIKER, and is
+-- therefore filtered by the posts_update RLS policy, which only permits a
+-- post's own author to update it. Result: liking your own post updates the
+-- count; liking anyone else's updates zero rows. No error — RLS filters, it
+-- does not raise — so the like row is inserted, the UI shows the like, and
+-- the counter never moves. Every like on every post by anyone other than its
+-- author has been silently dropped since the schema was written.
+--
+-- THE FIX
+-- `security definer set search_path to 'public'`, matching every other
+-- function in this codebase. The trigger binding is recreated too, so this
+-- is correct on a database where the trigger was never created.
+--
+-- AND A BACKFILL, because the fix alone leaves the historical damage in
+-- place: every existing likes_count is wrong and would stay wrong forever.
+-- The statement below recomputes each post's count from the actual
+-- post_likes rows. It is a one-off in intent but idempotent in fact — a
+-- second run recomputes the same values — and the `where ... is distinct
+-- from` guard means it only touches rows that are actually wrong.
+-- ============================================================
+
+create or replace function _post_likes_sync()
+returns trigger language plpgsql security definer set search_path to 'public' as $$
+begin
+  if (tg_op = 'INSERT') then
+    update posts set likes_count = likes_count + 1 where id = new.post_id;
+    return new;
+  elsif (tg_op = 'DELETE') then
+    update posts set likes_count = greatest(likes_count - 1, 0) where id = old.post_id;
+    return old;
+  end if;
+  return null;
+end $$;
+
+drop trigger if exists post_likes_sync on post_likes;
+create trigger post_likes_sync
+  after insert or delete on post_likes
+  for each row execute function _post_likes_sync();
+
+-- Backfill. Truth is the post_likes table; likes_count is a cache of it.
+-- LEFT JOIN so a post with zero likes is included and reset to 0 rather than
+-- skipped (a post whose only likes were later unliked is wrong in the other
+-- direction). posts has no other triggers, so this touches nothing else.
+update posts p
+   set likes_count = c.real_count
+  from (
+    select p2.id, count(l.post_id)::int as real_count
+      from posts p2
+      left join post_likes l on l.post_id = p2.id
+     group by p2.id
+  ) c
+ where c.id = p.id
+   and p.likes_count is distinct from c.real_count;
+
+
+-- ============================================================
+-- 126.8 — A message recipient could rewrite the message they received.
+--
+-- THE DEFECT
+-- messages_update exists for exactly one purpose: letting a recipient stamp
+-- read_at on their own inbound message. But RLS is row-level, so
+--
+--     for update using (recipient_id = auth.uid())
+--          with check (recipient_id = auth.uid())
+--
+-- permits a PATCH of ANY column on that row — including `body`. The
+-- recipient of a message can rewrite what the sender said, keep the
+-- sender_id and created_at intact, and then screenshot or report it. The
+-- sender has no way to detect it and no record of the original. In a product
+-- with a moderation queue, an appeals process and a trust score that both
+-- feed off reported message content, that is an evidence-integrity problem,
+-- not just a nuisance.
+--
+-- THE FIX
+-- The same shape this codebase already uses twice — protect_profile_columns
+-- (023) and protect_event_columns (023): a BEFORE UPDATE trigger that pins
+-- the columns nobody may edit back to their previous values, exempting the
+-- service role and direct SQL access.
+--
+-- Pinned: body, sender_id, recipient_id, created_at.
+-- Left editable: read_at, which is the only reason this policy exists.
+--
+-- NOT exempted for is_admin(), unlike the profile/event equivalents: there
+-- is no admin feature that edits message text, and an admin silently
+-- rewriting a DM is the same integrity problem wearing a badge. Admins who
+-- genuinely need to correct data still have SQL Editor access, which lands
+-- in the `auth.role() is null` branch.
+-- ============================================================
+
+create or replace function protect_message_columns()
+returns trigger language plpgsql security definer set search_path to 'public' as $$
+begin
+  -- Direct SQL (auth.role() null) and the service role are exempt, matching
+  -- protect_profile_columns / protect_event_columns.
+  if auth.role() is null or auth.role() = 'service_role' then
+    return new;
+  end if;
+  new.body         := old.body;
+  new.sender_id    := old.sender_id;
+  new.recipient_id := old.recipient_id;
+  new.created_at   := old.created_at;
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_message_columns_trigger on messages;
+create trigger protect_message_columns_trigger
+  before update on messages
+  for each row execute function protect_message_columns();
+
+
+-- ============================================================
+-- 126.11 — Deleting your account erased the abuse reports you filed.
+--
+-- THE DEFECT
+-- content_reports.reporter_id, post_reports.reporter_id and
+-- moderation_appeals.user_id were all `not null references profiles(id) on
+-- delete cascade`. A profiles row is deleted when an account is deleted
+-- (api/admin-user-action.js, and Supabase's own auth delete cascades into
+-- profiles).
+--
+-- So: report someone, then delete your own account, and every report you
+-- filed against them disappears. Worse than the lost evidence, the reported
+-- account's trust score is recomputed from the remaining reports —
+-- recompute_trust_score() counts them — so deleting the reporter's account
+-- actively RAISES the reported user's trust score. A harasser with a burner
+-- account has a working procedure for cleaning their record: get reported,
+-- delete the reporter... or simply wait for a victim to leave the platform,
+-- which is exactly what a harassed user does.
+--
+-- This codebase already knows the right answer. admin_action_log.admin_id,
+-- moderation_queue.author_id, error_log.user_id and
+-- moderation_appeals.reviewed_by all use `on delete set null` precisely so
+-- the record outlives the actor. These three were the outliers.
+--
+-- THE FIX
+-- Drop NOT NULL, swap CASCADE for SET NULL. An orphaned report becomes an
+-- anonymous report rather than no report: the accusation, the reason, the
+-- timestamp and the target all survive.
+--
+-- The constraints are dropped by looking them up in pg_constraint rather
+-- than by assuming the default `<table>_<column>_fkey` name. A drop-if-
+-- exists on a guessed name that is wrong would silently do nothing and then
+-- the add would create a SECOND foreign key, leaving the original CASCADE in
+-- force while the migration reported success. That failure mode is the whole
+-- reason this is a loop.
+--
+-- Idempotent: the loop finds nothing on a second run, and the add is guarded
+-- by its own name check.
+-- ============================================================
+
+do $$
+declare
+  spec record;
+  con  record;
+begin
+  for spec in
+    select * from (values
+      ('content_reports',    'reporter_id'),
+      ('post_reports',       'reporter_id'),
+      ('moderation_appeals', 'user_id')
+    ) as t(tbl, col)
+  loop
+    -- Table might not exist on a partially-migrated database; skip quietly.
+    if to_regclass('public.' || spec.tbl) is null then
+      raise notice 'migration 126.11: table % not present, skipped', spec.tbl;
+      continue;
+    end if;
+
+    -- 1. Drop every FK currently defined on that single column, whatever it
+    --    is called.
+    for con in
+      select c.conname
+        from pg_constraint c
+        join pg_class      r on r.oid = c.conrelid
+        join pg_namespace  n on n.oid = r.relnamespace
+       where n.nspname = 'public'
+         and r.relname = spec.tbl
+         and c.contype = 'f'
+         and c.conkey = array[
+               (select a.attnum from pg_attribute a
+                 where a.attrelid = r.oid and a.attname = spec.col and not a.attisdropped)
+             ]::smallint[]
+    loop
+      execute format('alter table public.%I drop constraint %I', spec.tbl, con.conname);
+      raise notice 'migration 126.11: dropped % on %.%', con.conname, spec.tbl, spec.col;
+    end loop;
+
+    -- 2. The column has to be nullable for SET NULL to be legal at all.
+    execute format('alter table public.%I alter column %I drop not null', spec.tbl, spec.col);
+
+    -- 3. Re-add with SET NULL, under a deterministic name so a re-run is a
+    --    clean no-op rather than a duplicate.
+    execute format(
+      'alter table public.%I add constraint %I foreign key (%I) references profiles(id) on delete set null',
+      spec.tbl, spec.tbl || '_' || spec.col || '_fkey', spec.col
+    );
+  end loop;
+end $$;
+
+comment on column content_reports.reporter_id is
+  'Nullable on purpose (migration 126.11): on delete set null, so a report survives the reporter deleting their account. A null reporter is an anonymous report, not a missing one.';
+comment on column post_reports.reporter_id is
+  'Nullable on purpose (migration 126.11): on delete set null — see content_reports.reporter_id.';
+comment on column moderation_appeals.user_id is
+  'Nullable on purpose (migration 126.11): on delete set null, so an appeal record outlives the account that filed it.';
+
+
+-- ============================================================
+-- 126.12 — clubs had no RLS at all.
+--
+-- THE DEFECT
+-- `clubs` predates this migration history (it is in the "tables already
+-- exist" list at the top of supabase-schema.sql). There is no `alter table
+-- clubs enable row level security` anywhere in this repository, and no
+-- policy for it anywhere either. The schema's own closing note says only
+-- "clubs has no write policy at all (read-only to every client)" — which is
+-- true about writes but says nothing about whether RLS is on, and if RLS is
+-- off then reads are unrestricted to anyone with the anon key and writes
+-- depend entirely on table-level GRANTs nobody in this repo has audited.
+--
+-- The exposure is genuinely low: clubs is an empty, read-only directory
+-- table (CLAUDE.md: "a separate, empty, read-only directory table (no insert
+-- policy)"; the UI writes free text to athletes.club_name instead). But
+-- "there is no policy and we are not sure what the grants are" is not a
+-- state a pre-launch database should be in for any table, and this is the
+-- last one in that state.
+--
+-- THE FIX
+-- Enable RLS and add one explicit read policy for `authenticated`. Writes
+-- get no policy, which with RLS enabled means writes are denied to every
+-- client role and remain service-role only — the same posture as
+-- scout_model_config and plan_config.
+--
+-- Guarded by to_regclass so this file still runs cleanly against a database
+-- where clubs happens not to exist. `enable row level security` is itself
+-- idempotent (a no-op if already enabled), and the policy is dropped before
+-- being created.
+-- ============================================================
+
+do $$
+begin
+  if to_regclass('public.clubs') is null then
+    raise notice 'migration 126.12: clubs table not present, skipped';
+    return;
+  end if;
+
+  execute 'alter table public.clubs enable row level security';
+
+  execute 'drop policy if exists clubs_read on public.clubs';
+  -- Signed-in read of the club directory. No insert/update/delete policy is
+  -- created on purpose: with RLS enabled, the absence of a write policy
+  -- denies writes to anon and authenticated outright. Directory content is
+  -- maintained with the service-role key only.
+  execute 'create policy clubs_read on public.clubs for select to authenticated using (true)';
+end $$;
+
+
+-- ============================================================
+-- 126.14 — The Admin Panel's "Reset Scout Intelligence" button could not
+--          possibly have worked.
+--
+-- THE DEFECT
+-- golsz-app.html calls sb.rpc("reset_scout_intelligence", ...) from the
+-- signed-in admin's session, which PostgREST executes as the `authenticated`
+-- role. Migrations 107 and 108 both end with
+--
+--     revoke execute on function reset_scout_intelligence(uuid)
+--       from public, anon, authenticated;
+--
+-- and neither ever grants it back. So the button has been returning a
+-- permission error to every admin who has ever pressed it, since 107.
+--
+-- THE FIX
+-- Grant EXECUTE to `authenticated`, exactly as migration 109 did for
+-- admin_scout_debug() after the same mistake. This is safe because the
+-- function's FIRST statement is `if not is_admin() then raise exception
+-- 'not authorized'; end if` — admin-ness is profiles.is_admin, not a
+-- database role, so every authenticated user may call it and only an admin
+-- gets past line one. That two-layer arrangement is the established pattern
+-- here (see migration 122's banner).
+--
+-- The revoke from public and anon is restated first, so this grant cannot be
+-- read as widening anything beyond signed-in users.
+-- ============================================================
+
+revoke execute on function reset_scout_intelligence(uuid) from public, anon;
+grant execute on function reset_scout_intelligence(uuid) to authenticated;
+
+
+-- ============================================================
+-- 126.15 — A child could name any account as their approved parent.
+--
+-- THE DEFECT
+-- parent_links_approve is the policy that lets the CHILD side approve a
+-- pending link (its comment notes parent_id is "deliberately excluded" from
+-- the USING clause so the parent cannot self-approve). But its WITH CHECK
+-- constrains athlete_id only:
+--
+--     for update using (athlete_id = auth.uid())
+--          with check (athlete_id = auth.uid())
+--
+-- Row-level, again. The child may therefore UPDATE the row's parent_id to an
+-- arbitrary account and set approved_at in the same statement — producing an
+-- approved parent link to someone who never requested it and never consented
+-- to it. is_parent_of() then returns true for that account, which grants it
+-- read AND write access to the child's profile and athletes row via
+-- profiles_self and athletes_rw. The child can also point athlete_id at
+-- themselves from a row that was never theirs, subject to the USING clause.
+--
+-- THE FIX
+-- The same trigger pattern as sections 3 and 8: pin parent_id and athlete_id
+-- to their previous values for non-service-role callers, so approved_at (and
+-- relationship, which is a descriptive label the requester supplies) are all
+-- an UPDATE can actually move. Establishing WHO is linked stays entirely
+-- with request_parent_link(); this policy only decides WHETHER that link is
+-- approved, which is what it was always supposed to do.
+--
+-- The policy itself is intentionally left as-is — it is correct about who
+-- may approve; it was just incomplete about what "approve" is allowed to
+-- touch. That is a column concern, and columns are a trigger's job here.
+-- ============================================================
+
+create or replace function protect_parent_link_columns()
+returns trigger language plpgsql security definer set search_path to 'public' as $$
+begin
+  -- Direct SQL and the service role are exempt, matching the other
+  -- protect_*_columns triggers. is_admin() is deliberately NOT exempted:
+  -- there is no admin UI that re-points a parent link, and a guardianship
+  -- relationship should not be silently reassignable.
+  if auth.role() is null or auth.role() = 'service_role' then
+    return new;
+  end if;
+  new.parent_id  := old.parent_id;
+  new.athlete_id := old.athlete_id;
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_parent_link_columns_trigger on parent_links;
+create trigger protect_parent_link_columns_trigger
+  before update on parent_links
+  for each row execute function protect_parent_link_columns();
+
+
+-- ============================================================
+
+-- ============================================================
 -- 135) ADDITIVE — two-phase Stripe replay guard
 -- See supabase-migration-135-stripe-events-completed-at.sql for full context.
 -- ============================================================
@@ -6739,6 +7110,29 @@ drop trigger if exists stamp_parent_link_requester_trigger on parent_links;
 create trigger stamp_parent_link_requester_trigger
   before insert on parent_links
   for each row execute function stamp_parent_link_requester();
+-- 158.3 (continued) — protect_parent_link_columns(): 126.15 plus the requested_by pin.
+-- Copied verbatim from supabase-migration-158-access-hardening.sql on 2026-11-18
+-- (AVA job 250 t6): this file had skipped it, so the test database never pinned
+-- requested_by, parent_id or athlete_id on an UPDATE of parent_links.
+-- Verbatim from 126.15 plus the requested_by pin.
+create or replace function protect_parent_link_columns()
+returns trigger language plpgsql security definer set search_path to 'public' as $$
+begin
+  -- Direct SQL and the service role are exempt, matching the other
+  -- protect_*_columns triggers. is_admin() is deliberately NOT exempted:
+  -- there is no admin UI that re-points a parent link, and a guardianship
+  -- relationship should not be silently reassignable.
+  if auth.role() is null or auth.role() = 'service_role' then
+    return new;
+  end if;
+  new.parent_id  := old.parent_id;
+  new.athlete_id := old.athlete_id;
+  -- 158.3: who initiated the link is history, not an editable field.
+  new.requested_by := old.requested_by;
+  return new;
+end;
+$$;
+
 drop policy if exists parent_links_approve on parent_links;
 create policy parent_links_approve on parent_links
   for update to authenticated

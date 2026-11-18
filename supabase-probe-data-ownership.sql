@@ -72,14 +72,15 @@ protected_cols(col) as (values
   ('cancel_at_period_end')
 ),
 -- The base policies tests/fixtures/supabase-stand-in.sql ASSUMES, as
--- Postgres prints them back (pg_policies), all PERMISSIVE and to public.
-base_policy(tbl, policy, cmd, using_expr, check_expr) as (values
-  ('profiles', 'profiles_self', 'ALL', '((id = auth.uid()) OR is_parent_of(id))', '((id = auth.uid()) OR is_parent_of(id))'),
-  ('athletes', 'athletes_rw', 'ALL', '((id = auth.uid()) OR is_parent_of(id))', '((id = auth.uid()) OR is_parent_of(id))'),
-  ('scout_history', 'scout_history_read', 'SELECT', '((user_id = auth.uid()) OR is_parent_of(user_id))', ''),
-  ('scout_history', 'scout_history_insert', 'INSERT', '', '(user_id = auth.uid())'),
-  ('parent_links', 'parent_links_read', 'SELECT', '((parent_id = auth.uid()) OR (athlete_id = auth.uid()))', ''),
-  ('clubs', 'clubs_read', 'SELECT', 'true', '')
+-- Postgres prints them back (pg_policies), all PERMISSIVE. clubs_read is
+-- 126.12's (supabase-schema.sql carries it; it replaced the stand-in's).
+base_policy(tbl, policy, cmd, roles, using_expr, check_expr) as (values
+  ('profiles', 'profiles_self', 'ALL', 'public', '((id = auth.uid()) OR is_parent_of(id))', '((id = auth.uid()) OR is_parent_of(id))'),
+  ('athletes', 'athletes_rw', 'ALL', 'public', '((id = auth.uid()) OR is_parent_of(id))', '((id = auth.uid()) OR is_parent_of(id))'),
+  ('scout_history', 'scout_history_read', 'SELECT', 'public', '((user_id = auth.uid()) OR is_parent_of(user_id))', ''),
+  ('scout_history', 'scout_history_insert', 'INSERT', 'public', '', '(user_id = auth.uid())'),
+  ('parent_links', 'parent_links_read', 'SELECT', 'public', '((parent_id = auth.uid()) OR (athlete_id = auth.uid()))', ''),
+  ('clubs', 'clubs_read', 'SELECT', 'authenticated', 'true', '')
 ),
 -- Every policy the test database has on those base tables. Policies are
 -- OR'd, so one extra permissive policy on live can open a table.
@@ -105,7 +106,7 @@ fk_expected(tbl, col, ref, on_delete) as (values
   ('blocks', 'blocked_id', 'public.profiles', 'CASCADE'),
   ('blocks', 'blocker_id', 'public.profiles', 'CASCADE'),
   ('coaches', 'id', 'public.profiles', 'NO ACTION'),
-  ('content_reports', 'reporter_id', 'public.profiles', 'CASCADE'),
+  ('content_reports', 'reporter_id', 'public.profiles', 'SET NULL'),
   ('daily_activity', 'user_id', 'public.profiles', 'CASCADE'),
   ('development_plan_items', 'user_id', 'public.profiles', 'CASCADE'),
   ('development_plan_ticks', 'user_id', 'public.profiles', 'CASCADE'),
@@ -122,7 +123,7 @@ fk_expected(tbl, col, ref, on_delete) as (values
   ('messages', 'recipient_id', 'public.profiles', 'CASCADE'),
   ('messages', 'sender_id', 'public.profiles', 'CASCADE'),
   ('moderation_appeals', 'reviewed_by', 'public.profiles', 'SET NULL'),
-  ('moderation_appeals', 'user_id', 'public.profiles', 'CASCADE'),
+  ('moderation_appeals', 'user_id', 'public.profiles', 'SET NULL'),
   ('moderation_check_usage', 'user_id', 'public.profiles', 'CASCADE'),
   ('moderation_queue', 'author_id', 'public.profiles', 'SET NULL'),
   ('moderation_queue', 'resolved_by', 'public.profiles', 'SET NULL'),
@@ -132,7 +133,7 @@ fk_expected(tbl, col, ref, on_delete) as (values
   ('passport_share_tokens', 'user_id', 'public.profiles', 'CASCADE'),
   ('pathway_plan', 'user_id', 'public.profiles', 'CASCADE'),
   ('post_likes', 'profile_id', 'public.profiles', 'CASCADE'),
-  ('post_reports', 'reporter_id', 'public.profiles', 'CASCADE'),
+  ('post_reports', 'reporter_id', 'public.profiles', 'SET NULL'),
   ('posts', 'author_id', 'public.profiles', 'CASCADE'),
   ('profiles', 'id', 'auth.users', 'CASCADE'),
   ('push_subscriptions', 'user_id', 'public.profiles', 'CASCADE'),
@@ -154,7 +155,7 @@ reviewed_definer(name, kind) as (values
   ('admin_scout_cost_by_plan', 'admin'), ('admin_scout_cost_summary', 'admin'), ('admin_scout_debug', 'admin'),
   ('admin_scout_margin_summary', 'admin'), ('admin_scout_model_mix', 'admin'), ('admin_scout_top_cost_users', 'admin'),
   ('admin_update_model_config', 'admin'), ('log_admin_action', 'admin'), ('resolve_error_log_item', 'admin'),
-  ('resolve_moderation_item', 'admin'),
+  ('resolve_moderation_item', 'admin'), ('reset_scout_intelligence', 'admin'),
   ('can_message', 'helper'), ('is_admin', 'helper'), ('is_admin_owner', 'helper'), ('is_banned', 'helper'),
   ('is_parent_of', 'helper'), ('is_restricted_minor', 'helper'),
   ('create_passport_share_token', 'own'), ('revoke_passport_share_token', 'own'), ('ensure_message_request', 'own'),
@@ -164,7 +165,8 @@ reviewed_definer(name, kind) as (values
   ('get_public_passport', 'read'), ('get_public_passport_by_token', 'read'), ('search_events', 'read'),
   ('search_golsz_knowledge', 'read'),
   ('check_event_fake_signals', 'trigger'), ('handle_new_user', 'trigger'), ('notify_send_push', 'trigger'),
-  ('protect_event_columns', 'trigger'), ('protect_profile_columns', 'trigger'), ('stamp_parent_link_requester', 'trigger')
+  ('protect_event_columns', 'trigger'), ('protect_profile_columns', 'trigger'), ('stamp_parent_link_requester', 'trigger'),
+  ('_post_likes_sync', 'trigger'), ('protect_message_columns', 'trigger'), ('protect_parent_link_columns', 'trigger')
 ),
 -- Each meters, merges or deletes for a user id it is GIVEN; only the
 -- service role (api/*.js) may call them.
@@ -254,9 +256,9 @@ checks(ord, area, check_name, ok, evidence) as (
   union all
   select 20, 'base policy', 'live matches the stand-in: ' || b.tbl || '.' || b.policy,
     p.policyname is not null and p.cmd = b.cmd and p.permissive = 'PERMISSIVE'
-      and array_to_string(p.roles, ',') = 'public'
+      and array_to_string(p.roles, ',') = b.roles
       and coalesce(p.qual, '') = b.using_expr and coalesce(p.with_check, '') = b.check_expr,
-    case when p.policyname is null then 'MISSING on live; the stand-in assumes ' || b.cmd || ' using ' || b.using_expr || ' with check ' || b.check_expr
+    case when p.policyname is null then 'MISSING on live; expected ' || b.cmd || ' to ' || b.roles || ' using ' || b.using_expr || ' with check ' || b.check_expr
          else 'live: ' || p.cmd || ' ' || p.permissive || ' to ' || array_to_string(p.roles, ',')
            || ' using ' || coalesce(p.qual, '-') || ' with check ' || coalesce(p.with_check, '-') end
   from base_policy b

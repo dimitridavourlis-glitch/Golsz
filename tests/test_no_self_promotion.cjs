@@ -81,6 +81,7 @@ const CALLABLE = {
   log_admin_action: `${ADMIN_GATED}; stamps admin_id = auth.uid() (030)`,
   resolve_error_log_item: ADMIN_GATED,
   resolve_moderation_item: ADMIN_GATED,
+  reset_scout_intelligence: ADMIN_GATED,
   can_message: "boolean predicate behind messages_write (037); reads a block/request pair, writes nothing",
   is_admin: "boolean: is the CALLER an admin; RLS policies call it",
   is_admin_owner: "boolean: is the CALLER an owner admin (161)",
