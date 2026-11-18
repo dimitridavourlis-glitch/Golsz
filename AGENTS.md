@@ -60,7 +60,8 @@ publish.** Full detail: CLAUDE.md § What this is; README.md.
   own: `_catalog-bridge.cjs`, `_day_parity.cjs`, `_app_mount.cjs`: the app's components run in Node with stand-in hooks;
   `_app_source.cjs`: `appSource()`, the page with `golsz-app.jsx` put back where its block was, which is how suites
   read the app; `_pg.cjs`: `openDb()`, supabase-schema.sql loaded into an in-memory Postgres (PGlite) on top of
-  `tests/fixtures/supabase-stand-in.sql`, with `asUser`/`asAnon`/`asService`). `tools/`: the build scripts (`precompile`, `unpublish-internal`) and local preview and timing tools
+  `tests/fixtures/supabase-stand-in.sql`, with `asUser`/`asAnon`/`asService`; `_contrast.cjs`: WCAG contrast from the
+  app's own theme blocks, `themes(src)` and `textOn(vars, fg, layers)`). `tools/`: the build scripts (`precompile`, `unpublish-internal`) and local preview and timing tools
   (`preview-public-passport`, `preview-targets`, `preview-onboarding`, `run-onboarding-chrome`, `time-first-screen`,
   `time-pages`). `js/`: `main.js`, `landing.js`, and the generated, committed `app.js` and `i18n/{fr,es,el}.js`.
 - `golsz-guard/`: Claude Code plugin, four skills of project rules. Other agents: read

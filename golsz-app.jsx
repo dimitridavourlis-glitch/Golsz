@@ -2640,12 +2640,12 @@ function SettingsButton({ openSignal }) {
       }
       // The server's own words are English; the athlete reads their language.
       if (!res.ok) throw new Error(t("settings_delete_failed"));
-      // The account is gone server-side, and its sessions with it. Sign out
-      // on this device only: a global sign-out first asks the server, and
-      // supabase-js keeps the stored session when that call fails (anything
-      // but 401/403/404), so the reload would come back signed in to an
-      // account that no longer exists.
-      await sb.auth.signOut({ scope: "local" });
+      // The account is gone server-side. signOut() still POSTs /logout,
+      // and supabase-js 2.111.0 (the
+      // version golsz-app.html loads) removes the session stored on this
+      // device whatever that call answers (every scope but "others"), so the
+      // reload lands on the signed-out screen.
+      await sb.auth.signOut();
       window.location.href = window.location.pathname;
     } catch (e) {
       console.error("GOLSZ delete account error:", e);
@@ -3065,14 +3065,16 @@ function SettingsButton({ openSignal }) {
                       padding: "12px 14px", color: C.warnText, fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
                     }}>{t("settings_delete_account")}</button>
                   ) : (
+                    // The warning and the alert line are C.limeText: light --warn-text
+                    // is about 2.75:1 on this wash (tests/test_preview_onboarding.cjs).
                     <div style={{ background: C.amberWash, border: `1px solid ${C.amberBorder}`, borderRadius: 12, padding: 14 }}>
-                      <div style={{ fontSize: 12, color: C.warnText, lineHeight: 1.4, marginBottom: 10 }}>{t("settings_delete_warning")}</div>
+                      <div style={{ fontSize: 12, color: C.limeText, lineHeight: 1.4, marginBottom: 10 }}>{t("settings_delete_warning")}</div>
                       {billing.cancelling && billing.end && currentPlan !== "free" && formatBillingDate(billing.end, lang) && (
                         <div style={{ fontSize: 12, color: C.amber, fontWeight: 700, lineHeight: 1.4, marginBottom: 10 }}>{t("settings_delete_forfeit").replace("{date}", formatBillingDate(billing.end, lang))}</div>
                       )}
                       <input value={deleteConfirmText} onChange={(e) => setDeleteConfirmText(e.target.value)} aria-label={t("settings_delete_confirm_ph")} placeholder={t("settings_delete_confirm_ph")}
                         style={{ width: "100%", background: C.pitch, border: `1px solid ${C.line2}`, borderRadius: 9, color: C.chalk, padding: "10px 12px", fontSize: 13.5, fontFamily: "inherit", outline: "none", marginBottom: 8, boxSizing: "border-box" }} />
-                      {deleteErr && <div role="alert" style={{ fontSize: 12, color: C.warnText, fontWeight: 700, lineHeight: 1.4, marginBottom: 8 }}>{deleteErr}</div>}
+                      {deleteErr && <div role="alert" style={{ fontSize: 12, color: C.limeText, fontWeight: 700, lineHeight: 1.4, marginBottom: 8 }}>{deleteErr}</div>}
                       {blockingChildren.length > 0 && (
                         <div style={{ background: C.pitch, border: `1px solid ${C.amberBorder}`, borderRadius: 10, padding: 12, marginBottom: 10 }}>
                           <div style={{ fontSize: 12, fontWeight: 800, color: C.warnText, marginBottom: 6 }}>{t("delete_children_title")}</div>

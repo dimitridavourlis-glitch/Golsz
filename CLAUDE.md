@@ -1727,9 +1727,17 @@ project, not a from-scratch bootstrap script. The real tables:
   confirmation with the 409 text in a role=alert line; `&fail=delete` (auth delete answers 500 once, handler 502) shows
   the failure line, then a second confirm succeeds. App fixes found by it: a synchronous double tap sent two requests
   (now `deletingRef`), the busy label said "Saving…" (now `settings_delete_busy`), the failure line was not role=alert
-  and showed the server's English (now `settings_delete_failed`, 4 languages), the warning now names what is lost, and
-  success signs out with `scope: "local"` (by supabase-js's code, a global sign-out whose server call fails with anything
-  but 401/403/404 keeps the stored session, so the reload would come back signed in to a deleted account; not observed). Recorded run: AI_HANDOFF.md, 2026-11-18. **Known:** the handler's `logError` puts the
+  and showed the server's English (now `settings_delete_failed`, 4 languages), and the warning now names what is lost.
+  The warning and the alert line are `C.limeText`: light `--warn-text` (#B58A1A) is 2.75:1 on the box's amber wash,
+  `--lime-text` 5.23:1 (dark 8.51:1); the suite computes both themes with `tests/_contrast.cjs` (shared WCAG helper,
+  reads the app's own theme blocks). The "Delete account" button that opens the box, and the managed-children title
+  inside it, still use `C.warnText` (about 3:1 in light, unchanged; managed profiles are switched off).
+  Success then calls the plain `sb.auth.signOut()`, as the app's other sign-outs do. By supabase-js 2.111.0's code
+  (`_signOut`, read in the copy the page loads), every scope POSTs `/logout?scope=<scope>` and, except `others`, removes
+  the session stored on the device whatever that call answers, so the scope does not decide whether the reload is
+  signed out. The account's other sessions should go with its auth user (Supabase Auth's own tables; NOT tested here,
+  the stand-in has no `auth.sessions`). (An earlier t5 attempt switched to `scope: "local"` on the false belief that a
+  failed global call keeps the stored session.) Recorded run: AI_HANDOFF.md, 2026-11-18. **Known:** the handler's `logError` puts the
   athlete's id in `error_log.detail` on a failure, and that row outlives the account (the preview prints
   `errorLogRows`).
 - **Deleting an account leaves nothing of it behind: `tests/test_account_erasure_in_postgres.cjs` (job 250 t4).**

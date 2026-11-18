@@ -553,11 +553,24 @@ async function runStub(cfg, requests, respond = () => new Response("[]")) {
     ]) ok(tool.includes(inTool) && APP.includes(inApp), "the delete drive's " + inTool + " still matches the app (" + inApp + ")");
     ok(APP.includes('aria-label={t("settings_delete_confirm_ph")}') && APP.includes('title={t("settings_title")}'), "the DELETE field and the gear carry those labels");
     ok(/\{deleteErr && <div role="alert"/.test(APP), "the delete refusal or failure is a role=alert line in the confirmation");
+    // The confirmation box is the amber wash on the Settings sheet (--pitch); its warning and alert line are 12px text.
+    ok(/<div style=\{\{ background: C\.amberWash, [^\n]*\n\s*<div style=\{\{ fontSize: 12, color: C\.limeText, [^\n]*\{t\("settings_delete_warning"\)\}/.test(APP)
+      && /\{deleteErr && <div role="alert" style=\{\{ fontSize: 12, color: C\.limeText, /.test(APP), "the delete warning and alert line are C.limeText on the amber wash");
+    const { themes, textOn } = require("./_contrast.cjs");
+    for (const [name, vars] of Object.entries(themes(APP))) {
+      const r = textOn(vars, "--lime-text", ["--pitch", "--amber-wash"]);
+      ok(r >= 4.5, `${name}: the delete warning and alert line read at ${r.toFixed(2)}:1 on the amber wash (>= 4.5)`);
+    }
+    // What the lines used before: light --warn-text fails there, so it must not come back.
+    ok(textOn(themes(APP).light, "--warn-text", ["--pitch", "--amber-wash"]) < 4.5, "light --warn-text is under 4.5:1 on the amber wash (why the lines are not C.warnText)");
     ok((APP.match(/settings_delete_busy: "/g) || []).length === 4 && (APP.match(/settings_delete_failed: "/g) || []).length === 4, "the busy label and the failure line exist in all four languages");
     ok(/deleteBusy \? t\("settings_delete_busy"\) : t\("settings_delete_confirm_btn"\)/.test(APP), "the confirm button reads Deleting… while the request runs");
     const fn = APP.slice(APP.indexOf("async function deleteAccount(alsoChildren)"), APP.indexOf("window.location.href = window.location.pathname;"));
     ok(fn.indexOf("deletingRef.current) ||") === -1 && fn.includes("deletingRef.current ||") && fn.indexOf("deletingRef.current = true") < fn.indexOf('fetch("/api/delete-account"'), "a second tap is stopped by a ref set before the request");
-    ok(fn.includes('sb.auth.signOut({ scope: "local" })'), "success signs out on this device without asking the server (the account is gone)");
+    // supabase-js 2.111.0 removes the stored session whatever /logout answers, except with scope "others".
+    const signOutArgs = (fn.match(/await sb\.auth\.signOut\(([^)]*)\);/) || [])[1];
+    ok(signOutArgs !== undefined && !/others/.test(signOutArgs) && fn.indexOf("await sb.auth.signOut(") > fn.indexOf("if (!res.ok) throw"),
+      "only a successful delete signs this device out (its stored session removed) before reloading");
   }
 
   console.log(`\n${pass}/${pass + fail} passed`);

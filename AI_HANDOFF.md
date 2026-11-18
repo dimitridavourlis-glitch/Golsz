@@ -5,7 +5,7 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-Claude Code (AVA job 250, t5: delete my account from Settings, in a browser), 2026-11-18. t1-t4 the same day.
+Claude Code (AVA job 250, t5 attempt 2: delete my account from Settings, in a browser), 2026-11-18. t1-t4 the same day.
 Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
 
 ## Current Branch
@@ -17,15 +17,19 @@ Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
   has `drive=deleteaccount` (+ `&billing=active`, `&fail=delete`); the drive continues across the app's own reload via
   sessionStorage. Runner PAGES end with the three delete pages. CLAUDE.md "Delete my account from Settings" has details.
 - App fixes (golsz-app.jsx, compiled): `deletingRef` stops a synchronous double tap sending two requests; busy label
-  `settings_delete_busy` ("Deleting…", was "Saving…"); failure line is `role=alert`, `C.warnText`, translated
+  `settings_delete_busy` ("Deleting…", was "Saving…"); failure line is `role=alert`, translated
   `settings_delete_failed` (was the server's English); the warning names what is lost (Passport, results, goal and plan,
-  Scout chats, messages, posts, photos) in en/fr/es/el; success uses `signOut({ scope: "local" })`.
-- `tests/test_preview_onboarding.cjs` 228 (+22): starting store, the real handler's 409/502/200 against it, other
-  athlete's rows kept, no re-sign-in after delete, the selectors and app text the drive uses, the ref and local sign-out.
-- **Recorded run 2026-11-18** (`tools/run-onboarding-chrome.cjs --no-sandbox --chrome <playwright headless_shell 1194>`,
-  one server + fresh profile per width/theme, pages `deleteaccount&billing=active`, `deleteaccount&fail=delete`,
-  `deleteaccount`, in that order; all four in one `$AVA_RUN` call, 20 s; run twice, the same both times, the second on
-  the final bundle, `app.js?v=c7204575e0e8d0b5`):
+  Scout chats, messages, posts, photos) in en/fr/es/el; the warning and alert line are `C.limeText` (light
+  `--warn-text` was 2.75:1 on the amber wash; now 5.23:1, dark 8.51:1); success calls the plain `sb.auth.signOut()`.
+  Attempt 1 used `scope: "local"`, justified by a false reading of supabase-js: 2.111.0's `_signOut` POSTs
+  `/logout?scope=<scope>` for every scope and, except `others`, removes the stored session whatever it answers.
+- `tests/test_preview_onboarding.cjs` 232 (+26): starting store, the real handler's 409/502/200 against it, other
+  athlete's rows kept, no re-sign-in after delete, the selectors and app text the drive uses, the ref, sign-out only
+  after a successful delete, and the two lines' contrast in both themes (new shared helper `tests/_contrast.cjs`).
+- **Recorded run 2026-11-18, attempt 2** (`tools/run-onboarding-chrome.cjs --no-sandbox --chrome <playwright
+  headless_shell 1194>`, one server + fresh profile per width/theme, pages `deleteaccount&billing=active`,
+  `deleteaccount&fail=delete`, `deleteaccount`, in that order; all four in one `$AVA_RUN` call, 15 s; run three times,
+  the same each time, the last on the final bundle, `app.js?v=02b4c1516db054a4`):
 
   | page | 390 dark | 390 light | 1280 dark | 1280 light |
   |---|---|---|---|---|
@@ -36,7 +40,8 @@ Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
   Every page: busy "Deleting… (disabled)"; settingsScroll and confirmScroll = width/width (document); doc = width.
   Console errors: only the app's own "GOLSZ delete account error: ..." on the fail pages. Failed requests: only Google
   Fonts (no internet). pastEdge 1 on Auth only: the sign-up honeypot input at -9991 px (by design); 0 on the
-  confirmation. Screenshots: node_modules/.cache/t5-run/<width>-<theme>/ (not committed).
+  confirmation. Screenshots (looked at, 390 dark and light: warning and alert read, nothing clipped):
+  node_modules/.cache/t5-run3/ and t5-run4/<width>-<theme>/ (not committed).
   Each run: `node tools/run-onboarding-chrome.cjs --width W --theme T --no-sandbox --chrome <headless_shell> --out DIR
   'drive=deleteaccount&billing=active' 'drive=deleteaccount&fail=delete' 'drive=deleteaccount'` (four backgrounded, one wait).
 - Earlier the same day: t4 `test_account_erasure_in_postgres.cjs` 33 + migration 168; t3 `test_no_self_promotion.cjs`
@@ -69,8 +74,8 @@ Job 250 t1-t5 done. Next: t6 (read-only live probe of the stand-in's ASSUMED bas
   plumbing and the undocumented base policies are written down, each marked ASSUMED.
 
 ## Latest Test / Build Status
-2026-11-18 (t5), through `$AVA_RUN`: `npm run --silent check` exit 0, 148/148 suites, 8,581 assertions; after a
-comment-only JSX edit and recompile: `compiled_artifact` 17/17, `preview_onboarding` 228/228. No network call.
+2026-11-18 (t5 attempt 2), through `$AVA_RUN`, on the final tree: `npm run --silent check` exit 0, 148/148 suites,
+8,585 assertions; `compiled_artifact` 17/17, `preview_onboarding` 232/232. No network call.
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
