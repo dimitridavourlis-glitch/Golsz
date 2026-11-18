@@ -1,0 +1,45 @@
+-- ============================================================
+-- 167 — profiles: no INSERT or DELETE from a client role.
+-- NOT YET APPLIED (written 2026-11-18, AVA job 250 t3).
+--
+-- WHY. protect_profile_columns() (126.3/161) is a BEFORE UPDATE trigger: it
+-- pins plan, is_admin, admin_role, ai_unlimited, full_access and every other
+-- non-self-editable column on an UPDATE. An INSERT never reaches it. The base
+-- policy profiles_self is quoted in supabase-schema.sql as "(id = auth.uid())
+-- OR is_parent_of(id)" for every command, and Supabase grants `authenticated`
+-- INSERT and DELETE on public tables by default. If both hold live, a signed-in
+-- athlete can, in one script: delete their athletes row, delete their profiles
+-- row, then insert a profiles row with their own id and plan = 'elite',
+-- is_admin = true, ai_unlimited = true. tests/test_no_self_promotion.cjs does
+-- exactly that against the schema and it lands. (Whether live profiles_self
+-- really covers INSERT and DELETE is ASSUMED, not introspected: job 250 t6.)
+--
+-- THE FIX. Take INSERT and DELETE on profiles away from anon and
+-- authenticated. Nothing legitimate needs them:
+--   * a profile is created only by handle_new_user(), a SECURITY DEFINER
+--     trigger on auth.users (runs as its owner, unaffected);
+--   * an account is deleted only by api/delete-account.js and
+--     api/admin-user-action.js through the Admin API (service role), and the
+--     auth.users -> profiles cascade runs as the table owner;
+--   * golsz-app.jsx never inserts, upserts or deletes profiles (grepped).
+-- UPDATE and SELECT are untouched, so Settings, the Passport editor and the
+-- self-downgrade to free work exactly as before.
+--
+-- PRE-RUN CHECK (what a client role holds today):
+--   select grantee, privilege_type from information_schema.role_table_grants
+--   where table_schema = 'public' and table_name = 'profiles'
+--     and grantee in ('anon', 'authenticated') order by 1, 2;
+--
+-- POST-RUN CHECK (all four false):
+--   select has_table_privilege('authenticated', 'public.profiles', 'insert'),
+--          has_table_privilege('authenticated', 'public.profiles', 'delete'),
+--          has_table_privilege('anon', 'public.profiles', 'insert'),
+--          has_table_privilege('anon', 'public.profiles', 'delete');
+--
+-- ROLLBACK (exact SQL; it reopens the hole above):
+--   grant insert, delete on public.profiles to anon, authenticated;
+--
+-- HOW TO APPLY. Paste into the Supabase SQL Editor and run once. Idempotent.
+-- ============================================================
+
+revoke insert, delete on public.profiles from anon, authenticated;

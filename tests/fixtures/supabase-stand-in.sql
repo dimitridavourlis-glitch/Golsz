@@ -49,11 +49,14 @@ create schema auth;
 grant usage on schema auth to anon, authenticated, service_role;
 
 -- Only the columns supabase-schema.sql reads (id, email,
--- raw_user_meta_data), plus created_at.
+-- raw_user_meta_data, raw_app_meta_data), plus created_at.
+-- raw_app_meta_data is writable only through the Admin API (service role);
+-- 158.2's handle_new_user() reads managed_by_parent from it.
 create table auth.users (
   id                 uuid primary key default gen_random_uuid(),
   email              text unique,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
+  raw_app_meta_data  jsonb not null default '{}'::jsonb,
   created_at         timestamptz not null default now()
 );
 

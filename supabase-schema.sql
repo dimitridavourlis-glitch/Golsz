@@ -6213,6 +6213,89 @@ comment on function pending_parent_link_names() is
   'Names/avatars of the counterparties on the caller''s PENDING parent_links rows, for the approve/deny UI. Replaces the approval-blind read that profiles_linked used to grant. Returns three non-sensitive columns only — never dob, plan, stripe_customer_id or scout_assessment.';
 
 -- ============================================================
+-- 126.3) APPLIED — 126.3b: the trial RPCs may write their own trial columns
+-- See supabase-migration-126-audit-fixes.sql for full context.
+--
+-- Recorded 2026-11-18, AVA job 250 t3. 126.3 made protect_profile_columns()
+-- default-deny; its body is carried in section 161 below, which re-created it
+-- with two insertions (the live function hashes to 161's body). 126.3b is
+-- carried here, verbatim: reserve_trial_question() / release_trial_question()
+-- set the transaction-local golsz.privileged_profile_write flag around their
+-- own write, without which default-deny would revert it.
+-- ============================================================
+
+create or replace function reserve_trial_question(p_user uuid, p_total_limit int, p_trial_days int)
+returns jsonb language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_started timestamptz;
+  v_used int;
+  v_expires timestamptz;
+begin
+  -- Callers may only spend their own trial. Admins are allowed through for
+  -- support/testing, matching every other reserve function here.
+  if p_user is distinct from auth.uid() and not is_admin() then
+    raise exception 'not authorized';
+  end if;
+
+  select scout_trial_started_at, coalesce(scout_trial_used, 0)
+    into v_started, v_used
+    from profiles where id = p_user for update;
+
+  if not found then
+    return jsonb_build_object('allowed', false, 'reason', 'no_profile');
+  end if;
+
+  if v_started is null then
+    v_started := now();
+    perform set_config('golsz.privileged_profile_write', 'on', true);
+    update profiles set scout_trial_started_at = v_started where id = p_user;
+    perform set_config('golsz.privileged_profile_write', 'off', true);
+  end if;
+
+  v_expires := v_started + make_interval(days => greatest(p_trial_days, 0));
+
+  if now() > v_expires then
+    return jsonb_build_object('allowed', false, 'reason', 'trial_expired',
+      'started_at', v_started, 'expires_at', v_expires, 'used', v_used, 'total', p_total_limit);
+  end if;
+
+  if v_used >= p_total_limit then
+    return jsonb_build_object('allowed', false, 'reason', 'trial_exhausted',
+      'started_at', v_started, 'expires_at', v_expires, 'used', v_used, 'total', p_total_limit);
+  end if;
+
+  perform set_config('golsz.privileged_profile_write', 'on', true);
+  update profiles set scout_trial_used = v_used + 1 where id = p_user;
+  perform set_config('golsz.privileged_profile_write', 'off', true);
+
+  return jsonb_build_object('allowed', true, 'reason', 'ok',
+    'started_at', v_started, 'expires_at', v_expires,
+    'used', v_used + 1, 'total', p_total_limit,
+    'remaining', p_total_limit - (v_used + 1));
+end;
+$$;
+
+create or replace function release_trial_question(p_user uuid)
+returns void language plpgsql security definer set search_path to 'public' as $$
+begin
+  if p_user is distinct from auth.uid() and not is_admin() then
+    raise exception 'not authorized';
+  end if;
+  perform set_config('golsz.privileged_profile_write', 'on', true);
+  update profiles set scout_trial_used = greatest(coalesce(scout_trial_used, 0) - 1, 0)
+   where id = p_user;
+  perform set_config('golsz.privileged_profile_write', 'off', true);
+end;
+$$;
+
+-- Grants restated exactly as migration 108 left them (create or replace
+-- preserves the ACL, but restating makes this file self-contained).
+revoke execute on function reserve_trial_question(uuid, int, int) from public, anon;
+revoke execute on function release_trial_question(uuid) from public, anon;
+grant execute on function reserve_trial_question(uuid, int, int) to authenticated;
+grant execute on function release_trial_question(uuid) to authenticated;
+
+-- ============================================================
 -- 135) ADDITIVE — two-phase Stripe replay guard
 -- See supabase-migration-135-stripe-events-completed-at.sql for full context.
 -- ============================================================
@@ -6565,6 +6648,80 @@ alter view public_profile_names set (security_invoker = true);
 revoke all on public_profile_names from anon;
 grant select on public_profile_names to authenticated;
 
+-- 158.2 — sign-up: adults only, and the plan in the sign-up metadata is never
+-- read (116). Copied verbatim from supabase-migration-158-access-hardening.sql
+-- on 2026-11-18 (AVA job 250 t3): this file had skipped it, so the test
+-- database ran an older handle_new_user() that gave a sign-up claiming plan
+-- 'elite' an Elite profile. Production runs this body (the 158 probe checks it).
+create or replace function handle_new_user()
+returns trigger language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_dob date;
+  v_is_minor boolean := false;
+  v_parent_email text;
+  v_occupation text;
+  v_honeypot text;
+  v_trust_score int := 50;
+  v_parent_managed boolean;
+begin
+  v_dob := nullif(new.raw_user_meta_data->>'date_of_birth', '')::date;
+  if v_dob is not null then
+    v_is_minor := (date_part('year', age(v_dob)) < 18);
+  end if;
+  v_parent_email := nullif(new.raw_user_meta_data->>'parent_email', '');
+
+  -- 158.2 (a): adults only. raw_app_meta_data, never raw_user_meta_data:
+  -- only the Admin API (service role) can write app_metadata.
+  v_parent_managed := coalesce(new.raw_app_meta_data->>'managed_by_parent', '') = 'true';
+  if v_dob is null then
+    raise exception 'GOLSZ signup refused: a date of birth is required'
+      using errcode = 'check_violation';
+  end if;
+  if v_is_minor and not v_parent_managed then
+    raise exception 'GOLSZ signup refused: account holders must be 18 or over'
+      using errcode = 'check_violation';
+  end if;
+
+  -- raw_user_meta_data->>'plan' is deliberately NOT read any more. The
+  -- client still sends it (it records which plan the athlete intends to buy,
+  -- and the signup flow uses it to pick the right Stripe Payment Link), but
+  -- it is a statement of intent, never an entitlement. Only
+  -- api/stripe-webhook.js may change profiles.plan.
+
+  v_occupation := nullif(new.raw_user_meta_data->>'occupation', '');
+  if v_occupation is not null and v_occupation not in ('Player', 'Parent') then
+    v_occupation := null;
+  end if;
+
+  v_honeypot := nullif(new.raw_user_meta_data->>'hp', '');
+  if v_honeypot is not null then
+    v_trust_score := 0;
+  end if;
+
+  insert into profiles (id, full_name, dob, is_minor, pending_parent_email, plan, occupation, trust_score)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'full_name', ''),
+    v_dob,
+    v_is_minor,
+    case when v_is_minor then v_parent_email else null end,
+    'free'::plan_tier,
+    v_occupation,
+    v_trust_score
+  )
+  on conflict (id) do nothing;
+
+  insert into athletes (id) values (new.id)
+  on conflict (id) do nothing;
+
+  -- 158.2 (b): the parent_email -> parent_links auto-link that stood here is
+  -- removed. It created a link the athlete initiated and could approve
+  -- themselves (158.3), from an address the client typed.
+
+  return new;
+end;
+$$;
+
 -- 158.3 — who initiated a parent link; the athlete approves only the parent's.
 alter table parent_links add column if not exists requested_by uuid;
 create or replace function stamp_parent_link_requester()
@@ -6746,7 +6903,146 @@ alter table ops_heartbeat enable row level security;
 -- NOTE: api/admin-user-action.js and the Admin Panel on branch
 -- admin-mfa-roles read admin_role; `main` does not yet, and is unaffected
 -- (the only admin is an owner, as before).
+--
+-- Recorded 2026-11-18, AVA job 250 t3: until then this section was comment
+-- only, so the in-memory test database ran 058's seven-column deny-list
+-- trigger instead of the live default-deny one. 161.1-161.3 below are copied
+-- verbatim from supabase-migration-161-admin-roles.sql (without its
+-- begin/commit). 161.3's body is 126.3's plus the fenced 161 insertions.
 -- ============================================================
+
+-- 161.1
+alter table profiles add column if not exists admin_role text
+  check (admin_role in ('owner', 'moderator'));
+
+comment on column profiles.admin_role is
+  'owner | moderator, meaningful only while is_admin is true (161). Owner-only to change; maintained by protect_profile_columns().';
+
+-- Existing admins keep what they have today. Runs before the trigger is
+-- replaced, as the SQL Editor (auth.role() is null), so it is exempt.
+update profiles set admin_role = 'owner' where is_admin = true and admin_role is null;
+
+-- 161.2
+create or replace function is_admin_owner()
+returns boolean language sql stable security definer set search_path to 'public' as $$
+  select is_admin() and coalesce((select admin_role from profiles where id = auth.uid()), 'moderator') = 'owner';
+$$;
+
+revoke execute on function is_admin_owner() from public, anon;
+grant execute on function is_admin_owner() to authenticated;
+
+-- 161.3
+create or replace function protect_profile_columns()
+returns trigger language plpgsql security definer set search_path to 'public' as $$
+declare
+  -- The ONLY columns a normal signed-in user may change on their own
+  -- profiles row. Everything else is pinned to its previous value.
+  -- See the banner above for how this list was derived; adding to it is a
+  -- security decision, not a formality.
+  v_self_editable constant text[] := array[
+    'full_name',
+    'occupation',
+    'avatar_url',
+    'goal_text',
+    'goal_defined',
+    'goal_source',                 -- migration 113; may not exist yet on
+    'goal_updated_at',             -- older databases — harmless either way,
+                                   -- the loop only ever sees real columns
+    'onboarding_conversion_shown',
+    'passport_public',             -- judgment call: see banner
+    'plan'                         -- then narrowed to downgrade-only below
+  ];
+  v_new jsonb;
+  v_old jsonb;
+  v_col text;
+  v_privileged boolean;
+begin
+  -- Set by the few SECURITY DEFINER RPCs that are granted to `authenticated`
+  -- and legitimately write a protected column on the caller's behalf. It is
+  -- transaction-local and there is no client-reachable way to set it — see
+  -- 126.3b.
+  v_privileged := coalesce(current_setting('golsz.privileged_profile_write', true), 'off') = 'on';
+
+  if not (auth.role() is null
+          or auth.role() = 'service_role'
+          or v_privileged
+          or is_admin()) then
+
+    v_new := to_jsonb(new);
+    v_old := to_jsonb(old);
+
+    -- to_jsonb(old) has exactly one key per column of profiles AS IT EXISTS
+    -- RIGHT NOW. That is the introspection: no hardcoded list to go stale,
+    -- and a column added by a future migration is denied by default.
+    for v_col in select jsonb_object_keys(v_old) loop
+      if not (v_col = any (v_self_editable)) then
+        v_new := jsonb_set(v_new, array[v_col], v_old -> v_col);
+      end if;
+    end loop;
+
+    new := jsonb_populate_record(new, v_new);
+
+    -- Preserved exactly as before: a user may move themselves DOWN to the
+    -- free plan (Settings' cancel), never up. Any other plan change is
+    -- reverted. Upgrades arrive via the Stripe webhook, which uses the
+    -- service-role key and is exempted above.
+    if new.plan is distinct from old.plan and new.plan <> 'free' then
+      new.plan := old.plan;
+    end if;
+  end if;
+  -- >>> 161 owner-only columns
+  -- The allowlist above lets ANY admin through (is_admin()). The columns that
+  -- decide who holds power and who pays are owner-only: a moderator's write to
+  -- them is reverted here, silently and in the same statement, whatever the
+  -- client sent. Service role, the SQL Editor and the few privileged RPCs are
+  -- exempt exactly as above; an owner is unaffected.
+  if not (auth.role() is null or auth.role() = 'service_role' or v_privileged)
+     and is_admin() and not is_admin_owner() then
+    new.is_admin := old.is_admin;
+    new.admin_role := old.admin_role;
+    new.plan := old.plan;
+    new.full_access := old.full_access;
+    new.ai_unlimited := old.ai_unlimited;
+    new.stripe_customer_id := old.stripe_customer_id;
+  end if;
+  -- <<< 161
+
+
+  -- Runs for EVERY caller, including admins and the service role, exactly as
+  -- before: verified_tier is derived from plan, never independent of it.
+  if new.plan is distinct from old.plan then
+    new.verified_tier := case new.plan when 'elite' then 'elite' when 'pro' then 'pro' else 'none' end;
+  end if;
+
+  -- >>> 161 role follows flag
+  -- admin_role means something only while is_admin is true, and a new admin
+  -- is a moderator until an owner says otherwise (least privilege). Runs for
+  -- every caller, so an admin made from the SQL Editor is consistent too.
+  if new.is_admin is not true then
+    new.admin_role := null;
+  elsif new.admin_role is null then
+    new.admin_role := 'moderator';
+  end if;
+
+  -- The platform must never be left with nobody who can grant or revoke
+  -- admin. Applies to every caller, the SQL Editor included: to move
+  -- ownership, make the new owner first, then demote the old one.
+  if old.admin_role = 'owner' and new.admin_role is distinct from 'owner'
+     and not exists (select 1 from profiles p where p.admin_role = 'owner' and p.id <> old.id) then
+    raise exception 'GOLSZ: cannot remove the last owner - make another owner first'
+      using errcode = 'check_violation';
+  end if;
+  -- <<< 161
+
+
+  return new;
+end;
+$$;
+-- Re-assert the trigger binding (it already exists from migration 023).
+drop trigger if exists protect_profile_columns_trigger on profiles;
+create trigger protect_profile_columns_trigger
+  before update on profiles
+  for each row execute function protect_profile_columns();
 
 
 -- ============================================================
@@ -6860,3 +7156,19 @@ drop trigger if exists outreach_targets_touch_updated_at on outreach_targets;
 create trigger outreach_targets_touch_updated_at
   before update on outreach_targets
   for each row execute function outreach_targets_touch_updated_at();
+
+
+-- ============================================================
+-- 167 — NOT YET APPLIED, as of 2026-11-18.
+--
+-- supabase-migration-167-no-self-promotion.sql, run in the Supabase SQL
+-- Editor. Takes INSERT and DELETE on profiles away from anon and
+-- authenticated: protect_profile_columns() guards UPDATE only, so with
+-- profiles_self covering every command a signed-in athlete could delete their
+-- row and insert one with plan 'elite' and is_admin true
+-- (tests/test_no_self_promotion.cjs). Profiles are created by
+-- handle_new_user() and deleted through the Admin API only. The file header
+-- has the pre/post checks and the rollback SQL.
+-- ============================================================
+
+revoke insert, delete on public.profiles from anon, authenticated;

@@ -116,7 +116,13 @@ node tests/test_<name>.cjs     # one suite
   shows one athlete (and anon) cannot read or change another's rows, sweeps every user-owned table from the catalog
   (a new table needs RLS and a seed, or an `ALLOWLIST` entry with a reason) and prints what is open on live.
   The file did not carry every applied migration: 126.2 (`profiles_linked` needs an approved link on both sides,
-  plus `pending_parent_link_names()`) was added 2026-11-18; the rest of 126 is still not in it.
+  plus `pending_parent_link_names()`) was added 2026-11-18, then 126.3b, 158.2 (`handle_new_user()`) and 161 (the
+  live default-deny `protect_profile_columns()`); the rest of 126 is still not in it.
+  `tests/test_no_self_promotion.cjs` shows an athlete cannot give themselves a paid plan, admin or any other
+  protected profiles column (every column but the trigger's self-editable list), that sign-up metadata is not a
+  claim, that every SECURITY DEFINER function a client may call is on `CALLABLE` with a reason, that a moderator
+  cannot touch owner-only columns, and that api/scout.js's profile writers drop protected keys. Migration 167
+  (NOT YET APPLIED) revokes INSERT/DELETE on profiles from client roles: delete-then-insert bypassed the trigger.
 - Full detail: CLAUDE.md § What this is; § Commands; § Architecture > `supabase-schema.sql`.
 
 ## APIs

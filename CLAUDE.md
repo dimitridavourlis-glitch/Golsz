@@ -28,7 +28,7 @@ npm run check     # syntax-checks every api/*.js, js/*.js and js/i18n/*.js, then
 npm run compile   # compiles golsz-app.jsx into js/app.js and js/i18n/{fr,es,el}.js
 ```
 
-`npm run check` is the gate before any push. As of 2026-11-18 it runs **146 plain-Node `.cjs` suites, 8,180
+`npm run check` is the gate before any push. As of 2026-11-18 it runs **147 plain-Node `.cjs` suites, 8,517
 assertions** (`node tests/run-all.cjs` prints the current count), no framework — `tests/run-all.cjs` discovers anything matching `test_*.cjs`. Many suites lift
 real expressions out of the source and `eval` them, so they fail when the source changes rather than when a
 mock does. There is no linter.
@@ -1688,6 +1688,31 @@ project, not a from-scratch bootstrap script. The real tables:
   migration file, which is where it lives) returns exactly its shared fields, never dob, plan or email.
   `PENDING_FIXES` names a guarantee that waits on a NOT YET APPLIED migration (the live run then prints it under
   "open on live" instead of failing); it is empty, and the live run prints "open on live: none".
+- **No one can give themselves a paid plan or admin rights: `tests/test_no_self_promotion.cjs` (job 250 t3).** Both
+  modes. As athlete A, one UPDATE of A's own row per protected column, each with `full_name` in the same statement:
+  full_name is saved, the column keeps its old value. "Protected" is every profiles column except the trigger's
+  `v_self_editable` list (read from the catalog: 31 columns, 34 forged values today, including plan to pro, elite
+  and starter, is_admin, admin_role, is_banned, verified_tier, full_access, ai_unlimited, stripe_customer_id,
+  cancel_at_period_end, parent_managed); the suite fails if that list changes. plan may only move DOWN to `free`
+  (Settings' cancel): `starter` is the paid Basic tier since 048, so a self-change to it is reverted (the 023
+  bullet below that says "only to starter" predates 048). Also: sign-up metadata claiming plan elite, is_admin,
+  admin_role owner and comps gives a free profile with none of them (the real `handle_new_user()`); A and anon
+  cannot INSERT a profiles row; a banned athlete cannot unban themselves; every SECURITY DEFINER function anon or
+  authenticated may EXECUTE is on `CALLABLE` with a reason (37 today; trigger functions are refused a direct call),
+  the admin-gated ones are refused to A, and `SERVICE_ONLY` (increment_scout_usage, reserve_scout_question,
+  merge_scout_context, admin_delete_profile_data) is not executable by any client role; a moderator (161) changes
+  no plan/admin/role/comp/customer column on anyone's row while an owner can. Server side: `extractProfileUpdates`
+  -> `persistProfileUpdates` and `extractScoutContextUpdates` -> `persistScoutContext`, lifted from api/scout.js with
+  fetch mocked and fed a model reply naming every protected column: the profiles PATCH carries only
+  athlete-editable keys (never plan) and the scout_context RPC only allowlisted ones. api/scout.js writes with the
+  service-role key, which the trigger exempts, so `PROFILE_FIELD_MAP` is the only filter there.
+  **Found:** the schema file ran 058's deny-list trigger and a pre-116 `handle_new_user()` (a sign-up claiming
+  plan elite got Elite in the test database); 158.2, 126.3b and 161.1-161.3 are now carried verbatim, and the
+  stand-in's `auth.users` gained `raw_app_meta_data` (158.2 reads it). **Real gap, fixed by migration 167 (NOT YET
+  APPLIED):** the trigger guards UPDATE only, and `profiles_self` (ASSUMED: every command) plus Supabase's default
+  grants let A delete their athletes and profiles rows and insert a profile with plan elite and is_admin true in
+  one transaction. 167 revokes INSERT and DELETE on profiles from anon and authenticated (nothing legitimate uses
+  them); the live run prints it under "open on live" until it runs.
 - **What it proves:** the schema's own SQL (RLS policies, `protect_profile_columns()` and other triggers,
   `security definer` functions, grants and revokes) behaves as written when Postgres runs it under the API roles.
   `tests/test_schema_in_postgres.cjs` shows the harness is honest: RLS on a real table hides user B's rows from
@@ -1722,6 +1747,10 @@ Feed/Discover/Passport's Message buttons no longer gate on `following`/`followed
 you add another place that surfaces a Message button, it doesn't need any follow-status check either.
 
 **Not yet built / known gaps:**
+- **Migration 167 (no INSERT or DELETE on profiles from anon/authenticated, AVA job 250 t3) is NOT YET APPLIED
+  (2026-11-18).** Closes delete-then-insert of a promoted profile (see "No one can give themselves a paid plan or
+  admin rights"). Run it in the SQL Editor once job 250 is on `main`; its header has the pre/post checks and the
+  rollback. Nothing in the app or api/ inserts or deletes profiles rows as a client role.
 - **Migration 165 (outreach_targets caps + `updated_at` trigger, AVA job 184) is NOT YET APPLIED (2026-11-06).**
   Additive, and the app does not depend on it; run it in the SQL Editor once job 184 is on `main` (its header has
   the pre/post checks and the rollback). See "Target clubs/coaches and outreach drafts".
