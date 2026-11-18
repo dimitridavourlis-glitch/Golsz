@@ -5,13 +5,21 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-Claude Code (AVA job 250, t6 attempt 2: the live probe and the live isolation tool), 2026-11-18. t1-t5 the same day.
+Claude Code (AVA job 250, t6-r1-1: the schema file checked against every applied migration), 2026-11-18. t1-t6 the same day.
 Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
 
 ## Current Branch
 `ava/250-an-athlete-s-data-stays-theirs` (AVA commits each step, then merges). Branched from fc303bb (main, job 216).
 
 ## Last Completed Work
+- Job 250 t6-r1-1. New `tests/test_schema_file_covers_migrations.cjs` (10): reads the 148 applied migration files in order
+  (not 162/165/167/168; 166 withdrawn) and checks the test DB has every definer/client-granted function (prosecdef,
+  last grant/revoke to anon/authenticated), person FK (ON DELETE) and policy on a person table they leave. It found,
+  now carried verbatim in marked sections: 115 (2 admin-gated functions), 133 (moderation_queue.recipient_id SET NULL),
+  155 (sync_athlete_actions body; test_action_mirror now holds the copy equal to 155), 158.5 search_events (anon
+  revoked), 160.2 (athlete_outcomes policies). Followed: t3 CALLABLE +3, t4 KEPT_DEIDENTIFIED +recipient_id, probe
+  FKs 51 and reviewed list +3; probe live state 2 FAIL of 199 (167, 168). Control: removing 115, 133 or 155 from a
+  copy makes check() report exactly those items (node_modules/.cache/covers-control/control.cjs).
 - Job 250 t6 attempt 2 (review fixes). supabase-schema.sql now carries 126.5, 126.8, 126.11, 126.12, 126.14, 126.15
   verbatim (before 135) and 158's protect_parent_link_columns(): the probe had promised the owner "only 167/168 FAIL"
   while the file lacked them, and by their SQL 8 more rows would have FAILed on live (3 reporter/appeal FKs SET NULL,
@@ -76,7 +84,8 @@ Job 250 t1-t6 done (build steps). Next: AVA's security review, regression run an
   switching; uptime probe; the daily check-in right after "Build my plan".
 - Job 216, later: the card on a chat reopened from History; this week's other steps by name on Home (product
   question); wrap api/scout.js's prompt-building stretch so an unexpected throw refunds the reserved question.
-- Agent-doable: carry the rest of migration 126 in supabase-schema.sql (126.1, .4, .6, .7, .9, .10, .16; 126.16's ACL loop: without it several
+- Agent-doable: carry the rest of migration 126 in supabase-schema.sql (126.1, .4, .6, .7, .9, .10, .16; 126.16's ACL loop, then drop the two
+  ensure/respond_to_message_request entries from test_schema_file_covers_migrations' SUPERSEDED; without it several
   definer functions stay anon-callable in the test DB that production revoked from anon); by 161's code (not
   tested) a moderator can still write current_period_end, cancel_at_period_end, payment_past_due and
   free_ai_lifetime_used on anyone (161's owner-only list is plan, admin, role, comps, customer); ADS Phase 6 4-5;
@@ -91,6 +100,9 @@ Job 250 t1-t6 done (build steps). Next: AVA's security review, regression run an
   plumbing and the undocumented base policies are written down, each marked ASSUMED.
 
 ## Latest Test / Build Status
+2026-11-18 (t6-r1-1), by name through `$AVA_RUN` (the full `npm run check` left to AVA): schema_file_covers_migrations
+10/10, no_self_promotion 349, rls_athlete_isolation 639, account_erasure_in_postgres 37, probe_data_ownership 28,
+schema_in_postgres 42, action_mirror 57, and the 12 other suites that read the schema file, all green.
 2026-11-18 (t6 attempt 2), through `$AVA_RUN`: `npm run --silent check` exit 0, 150/150 suites, 8,705 assertions;
 `probe_data_ownership` 28/28, `check_live_isolation` 81/81, `no_self_promotion` 345/345, `account_erasure_in_postgres`
 36/36, `rls_athlete_isolation` 639/639, `schema_in_postgres` 42/42. No network call (the live tool's stub is 127.0.0.1).

@@ -5334,6 +5334,91 @@ grant execute on function admin_scout_model_mix() to authenticated;
 
 
 -- ============================================================
+-- 115 — Admin review queue for discovered knowledge (P1-9)
+--
+-- persistKnowledgeCandidate() in api/scout.js writes research findings into
+-- golsz_knowledge as verification_status = 'discovered'. Migration 096's RLS
+-- deliberately exposes only 'verified'/'active' to clients, which is the
+-- structural guarantee behind "unverified model output is not global fact."
+--
+-- The gap: nothing could ever promote a row. No admin RPC, no UI, and the
+-- read policy blocks an admin from even SEEING a discovered row through the
+-- client. So GOLSZ Core could only ever be empty, every eligibility question
+-- re-ran a paid web search, and candidates accumulated invisibly.
+--
+-- Two security-definer, is_admin()-gated functions close it. Both bypass the
+-- read policy on purpose — that is the entire point of the review queue —
+-- and neither is reachable without is_admin(), which is checked inside the
+-- function body rather than relied on from the client.
+--
+-- Nothing here promotes anything automatically. A candidate becomes GOLSZ
+-- knowledge only when a human reads it, sees its source URL, and says yes.
+-- ============================================================
+
+create or replace function admin_list_knowledge_candidates(p_limit int default 50)
+returns table (
+  id uuid, subject text, category text, sport text, country text,
+  content text, source text, source_url text, confidence numeric,
+  verification_status text, discovered_at timestamptz, recheck_after timestamptz
+) language plpgsql security definer set search_path to 'public' as $$
+begin
+  if not is_admin() then
+    raise exception 'not authorized';
+  end if;
+  return query
+    select k.id, k.subject, k.category, k.sport, k.country,
+           k.content, k.source, k.source_url, k.confidence,
+           k.verification_status, k.discovered_at, k.recheck_after
+      from golsz_knowledge k
+     where k.verification_status in ('discovered', 'candidate')
+     order by k.discovered_at desc
+     limit greatest(1, least(coalesce(p_limit, 50), 200));
+end;
+$$;
+
+-- Approve -> 'verified' (immediately readable by Scout and athletes).
+-- Reject  -> 'rejected' (kept, never shown; the record of what was refused
+--            is worth more than the row is worth deleting).
+create or replace function admin_review_knowledge(p_id uuid, p_approve boolean, p_notes text default null)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare
+  v_subject text;
+begin
+  if not is_admin() then
+    raise exception 'not authorized';
+  end if;
+  select subject into v_subject from golsz_knowledge where id = p_id;
+  if v_subject is null then
+    raise exception 'candidate not found';
+  end if;
+  update golsz_knowledge
+     set verification_status = case when p_approve then 'verified' else 'rejected' end,
+         verified_at = case when p_approve then now() else null end,
+         last_checked = now(),
+         updated_at = now()
+   where id = p_id;
+  -- Append-only audit trail, same as every other admin action. Promoting a
+  -- fact into something every athlete is told is a consequential act and
+  -- should be attributable.
+  insert into admin_action_log (admin_id, action, target_id, detail)
+  values (auth.uid(),
+          case when p_approve then 'knowledge_verified' else 'knowledge_rejected' end,
+          p_id,
+          jsonb_build_object('subject', v_subject, 'notes', p_notes));
+end;
+$$;
+
+revoke execute on function admin_list_knowledge_candidates(int) from public, anon;
+revoke execute on function admin_review_knowledge(uuid, boolean, text) from public, anon;
+grant execute on function admin_list_knowledge_candidates(int) to authenticated;
+grant execute on function admin_review_knowledge(uuid, boolean, text) to authenticated;
+
+-- Verification:
+--   select * from admin_list_knowledge_candidates(5);   -- as an admin
+--   select admin_list_knowledge_candidates(5);          -- as a non-admin -> 'not authorized'
+
+
+-- ============================================================
 -- 117 — CAD pricing in the admin revenue view
 --
 -- GOLSZ subscription pricing moved to fixed Canadian dollars on 2026-08-10:
@@ -6149,6 +6234,43 @@ drop policy if exists follows_delete on follows;
 --   posts            posts_read            SELECT
 --   posts            posts_admin_delete    DELETE
 
+-- 133 — record who moderated content was aimed at
+--
+-- moderation_queue stores author_id, content_type, text, surface and the
+-- decision — but never who the content was FOR. The client already sends
+-- recipientId, the server already resolves it to a role and is_minor for the
+-- classifier, and then it is thrown away.
+--
+-- HONEST ABOUT THE VALUE TODAY: this column will be NULL on every row that can
+-- currently be written. The only call site that passes a recipient is the DM
+-- send in Messages, which is unreachable — the component does not render and
+-- direct_message is retired. Scout deliberately omits it. profile_field and
+-- media_caption have no recipient by nature.
+--
+-- SO WHY ADD IT NOW. Because the absence of exactly this column is why 237
+-- direct_message rows are permanently unattributable: Scout text and
+-- user-to-user DMs shared a content_type, and a null recipient would have
+-- separated them for free. That was discovered after the rows existed, when
+-- nothing could be done about it. If any recipient-bearing content type ever
+-- returns — messaging, connection requests, comments — the record captures it
+-- from the first row rather than from the day someone notices it is missing.
+--
+-- Additive, nullable, no backfill, no RLS change. moderation_queue is
+-- admin-read-only and service-role-write; adding a column does not widen that.
+
+alter table moderation_queue add column if not exists recipient_id uuid references profiles(id) on delete set null;
+
+-- on delete set null, not cascade: a deleted account must not erase the
+-- moderation record of content that was aimed at them. The row survives with
+-- the recipient unknown, which is the honest state.
+
+-- ---- VERIFY (run separately; do not trust this file) ----------------------
+--   select column_name, data_type, is_nullable from information_schema.columns
+--    where table_name = 'moderation_queue' and column_name = 'recipient_id';
+--   select count(*) from moderation_queue;                      -- expect 262
+--   select count(*) from moderation_queue where recipient_id is not null;  -- expect 0
+
+
 -- ============================================================
 -- 134) ADDITIVE — an athlete can read their own daily activity
 -- See supabase-migration-134-daily-activity-self-read.sql for full context.
@@ -6953,6 +7075,115 @@ alter table public.profiles
 -- clause would mean every tick quietly reverted their correction. Verified on
 -- live data: a hand-set "film" survived a tick and un-tick.
 
+-- ============================================================
+-- 155 — sync_athlete_actions() seeds a category ON INSERT ONLY
+--
+-- *** APPLIED 2026-10-14. Verified on live data: a step whose category had
+--     been set to "film" by hand kept it across a real tick and un-tick from
+--     the app, while status moved open -> completed -> open. ***
+--
+-- Scout can now propose what KIND of work a step is, validated server-side
+-- against migration 144's CHECK before it ever reaches storage. That value
+-- rides the jsonb step as `category`, and this teaches the sync to use it when
+-- it first creates the row.
+--
+-- ON INSERT ONLY, AND THAT IS THE WHOLE DESIGN. The category appears in the
+-- INSERT column list and NOT in the DO UPDATE SET. So:
+--   * a new step is created with the kind Scout proposed, rather than "other";
+--   * an athlete who then changes it in the step editor is never overruled,
+--     no matter how many times the sync runs afterwards;
+--   * a step that already exists keeps whatever it has.
+-- Putting category in the update clause instead would mean every tick of a
+-- step quietly reverted a correction the athlete had made, which is the kind
+-- of bug nobody reports because it looks like they misremembered.
+--
+-- Unrecognised or absent degrades to 'other', which is a real category rather
+-- than a guess about the athlete's work.
+-- ============================================================
+
+create or replace function public.sync_athlete_actions()
+returns table (synced integer, dropped integer)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  uid uuid := auth.uid();
+  n_synced integer := 0;
+  n_dropped integer := 0;
+begin
+  if uid is null then
+    raise exception 'not authenticated' using errcode = '28000';
+  end if;
+
+  with steps as (
+    select nullif(m->>'id', '')                               as sid,
+           left(coalesce(m->>'label', ''), 120)               as title,
+           nullif(m->>'due', '')::date                        as due_on,
+           nullif(m->>'due_src', '')                          as due_src,
+           nullif(m->>'stage', '')                            as stage_id,
+           coalesce((m->>'done')::boolean, false)             as done,
+           -- Validated here too. The client validates, Scout validates, and
+           -- this is the last gate before the CHECK constraint itself.
+           case when m->>'category' in ('training','recovery','testing','film','outreach',
+                                        'academic','recruiting','application','competition',
+                                        'profile','other')
+                then m->>'category' else 'other' end          as category
+    from pathway_plan p,
+         lateral jsonb_array_elements(coalesce(p.milestones, '[]'::jsonb)) m
+    where p.user_id = uid
+      and nullif(m->>'id', '') is not null
+  ),
+  upserted as (
+    insert into athlete_actions
+      (user_id, title, due_on, due_src, stage_id, status, completed_at, legacy_milestone_id, category)
+    select uid, s.title, s.due_on, s.due_src, s.stage_id,
+           case when s.done then 'completed' else 'open' end,
+           case when s.done then now() else null end,
+           s.sid, s.category
+    from steps s
+    on conflict (user_id, legacy_milestone_id) where legacy_milestone_id is not null
+    do update set
+      title        = excluded.title,
+      due_on       = excluded.due_on,
+      due_src      = excluded.due_src,
+      stage_id     = excluded.stage_id,
+      status       = excluded.status,
+      completed_at = case when excluded.status = 'completed'
+                          then coalesce(athlete_actions.completed_at, excluded.completed_at)
+                          else null end,
+      updated_at   = now()
+    -- category is DELIBERATELY ABSENT from this list. See the header.
+    returning 1
+  ),
+  gone as (
+    update athlete_actions a
+       set status = 'dropped', completed_at = null, updated_at = now()
+     where a.user_id = uid
+       and a.legacy_milestone_id is not null
+       and a.status <> 'dropped'
+       and not exists (select 1 from steps s where s.sid = a.legacy_milestone_id)
+    returning 1
+  )
+  select (select count(*) from upserted), (select count(*) from gone)
+    into n_synced, n_dropped;
+
+  return query select n_synced, n_dropped;
+end;
+$$;
+
+revoke all on function public.sync_athlete_actions() from public, anon;
+grant execute on function public.sync_athlete_actions() to authenticated;
+
+-- ============================================================
+-- VERIFY AFTER APPLYING
+--   select * from sync_athlete_actions();   -- as a signed-in athlete, twice
+--   -- second call must report the same synced count and dropped = 0
+--   select title, category from athlete_actions;
+--   -- a category an athlete set by hand must be unchanged after the call
+-- ============================================================
+
+
 -- 156 — assessment_snapshots: dated Passport Strength, one row per athlete per
 -- day, INSERT-ONLY. Applied 2026-10-14. Verified: 0 rows, RLS on, exactly two
 -- policies (INSERT, SELECT) — no update and no delete, so today can never
@@ -7164,6 +7395,48 @@ create policy events_update on events for update to authenticated
   with check ((created_by = auth.uid() and visibility = 'private') or is_admin());
 
 
+-- 158.5 (continued) — search_events(), carried verbatim from
+-- supabase-migration-158-access-hardening.sql (the file had kept 055's body and
+-- grants, so anon could still call it here; production revoked it in 158).
+create or replace function search_events(
+  p_sport text default null,
+  p_location text default null,
+  p_level text default null,
+  p_after_date date default null,
+  p_limit int default 10
+)
+returns table (
+  id uuid,
+  title text,
+  sport text,
+  location text,
+  level text,
+  event_date date,
+  spots_available int
+)
+language sql security definer set search_path to 'public' as $$
+  select e.id, e.title, e.sport, e.location, e.level, e.event_date, e.spots_available
+  from events e
+  where not e.is_blocked
+    and e.visibility = 'public'
+    -- 158.5: only listings GOLSZ itself published
+    and (e.created_by is null
+         or exists (select 1 from profiles ap where ap.id = e.created_by and ap.is_admin))
+    and e.event_date >= coalesce(p_after_date, current_date)
+    and (p_sport is null or e.sport ilike p_sport)
+    and (p_location is null or e.location ilike '%' || p_location || '%')
+    and (p_level is null or e.level ilike p_level)
+  order by e.event_date asc
+  limit least(coalesce(p_limit, 10), 25);
+$$;
+
+revoke execute on function search_events(text, text, text, date, int) from public, anon;
+grant execute on function search_events(text, text, text, date, int) to authenticated;
+-- api/scout.js calls this with the service key. Explicit, so the revoke
+-- from public above can never be what takes Scout's event search away.
+grant execute on function search_events(text, text, text, date, int) to service_role;
+
+
 -- ============================================================
 -- 159) ADVISOR CLEANUP (applied 2026-10-21)
 -- supabase-migration-159-advisor-cleanup.sql
@@ -7272,6 +7545,49 @@ alter table ops_heartbeat enable row level security;
 -- The "toggles do nothing" and "owner can rewrite their history" statements
 -- above described the database BEFORE this run; they are no longer true.
 -- ============================================================
+
+
+-- ============================================================
+-- 160.2 — carried verbatim from supabase-migration-160-passport-parity-and-append-only.sql
+-- (applied, confirmed 2026-10-22; the 160 section above described it without carrying it).
+-- ============================================================
+-- athlete_outcomes is called append-only in three places and is not.
+--
+-- The table is the record of an athlete's availability changes — every
+-- time they marked themselves hurt, limited or back. Migration 150 leans
+-- on it in those words: "a reroute writes there, so pathway history is
+-- never destroyed."
+--
+-- Its only policy is `for all`, which in PostgreSQL grants SELECT, INSERT,
+-- UPDATE and DELETE. So the row owner — or anything holding their session,
+-- including a compromised token or any future client bug — can rewrite or
+-- erase their own injury history, and the rest of the schema is written as
+-- though that cannot happen.
+--
+-- Split into exactly the two verbs the app uses. The client only ever
+-- inserts (golsz-app.html, the availability change log) and reads. Nothing
+-- in the repo updates or deletes a row here, so this removes a capability
+-- that is used by nothing and contradicted by three comments.
+--
+-- Admin and service-role paths are unaffected: is_admin() routes go through
+-- SECURITY DEFINER functions, and the service role bypasses RLS entirely,
+-- so account deletion and moderation still work. The cascade from
+-- profiles(id) on delete cascade is a foreign key, not a policy, and is
+-- likewise untouched — deleting an account still removes these rows.
+-- ============================================================
+
+drop policy if exists athlete_outcomes_own on athlete_outcomes;
+drop policy if exists athlete_outcomes_read on athlete_outcomes;
+drop policy if exists athlete_outcomes_append on athlete_outcomes;
+
+create policy athlete_outcomes_read on athlete_outcomes for select to authenticated
+  using (athlete_id = auth.uid() or is_parent_of(athlete_id) or is_admin());
+
+create policy athlete_outcomes_append on athlete_outcomes for insert to authenticated
+  with check (athlete_id = auth.uid() or is_parent_of(athlete_id));
+
+comment on table athlete_outcomes is
+  'Append-only record of an athlete''s outcomes and availability changes. SELECT and INSERT only by policy (160.2) — the `for all` policy it replaced allowed the owner to UPDATE and DELETE their own history while migration 150 and two comments described the table as immutable. Service role and SECURITY DEFINER paths bypass RLS and are unaffected; the profiles cascade still removes rows on account deletion.';
 
 
 -- ============================================================

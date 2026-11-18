@@ -67,8 +67,10 @@ const READ_ONLY = "read-only; returns no plan, admin or billing column and write
 const CALLABLE = {
   admin_analytics_counts: ADMIN_GATED,
   admin_get_model_config: ADMIN_GATED,
+  admin_list_knowledge_candidates: ADMIN_GATED,
   admin_moderation_stats: ADMIN_GATED,
   admin_review_appeal: ADMIN_GATED,
+  admin_review_knowledge: ADMIN_GATED,
   admin_review_verification: ADMIN_GATED,
   admin_scout_cache_stats: ADMIN_GATED,
   admin_scout_cost_by_plan: ADMIN_GATED,
@@ -93,6 +95,7 @@ const CALLABLE = {
   ensure_message_request: `${OWN_ROW} (sender_id = auth.uid(), 037)`,
   respond_to_message_request: `${OWN_ROW} (only rows where recipient_id = auth.uid(), 037)`,
   record_activity_ping: `${OWN_ROW} (the caller's daily_activity minutes, 031)`,
+  sync_athlete_actions: `${OWN_ROW} (athlete_actions rebuilt from the caller's own pathway_plan, 152/155)`,
   request_parent_link: "files a PENDING link with the caller as parent; only the athlete approves it (t2 suite)",
   pending_parent_link_names: "126.2: the other side of the caller's own pending links, id/name/photo only",
   reserve_trial_question: "refuses p_user other than auth.uid() unless admin (126.3b); refused to A for B below",

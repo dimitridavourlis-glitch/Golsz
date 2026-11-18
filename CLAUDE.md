@@ -1678,6 +1678,21 @@ project, not a from-scratch bootstrap script. The real tables:
   (Attempt 1 of job 250 t2 read the stale policy as a live gap and wrote a migration 166 that would have reopened
   the athlete side; it was withdrawn before merge. Before writing a fix for a gap found here, check the migration
   files: the schema file can be behind production.)
+- **The schema file keeps up with the applied migrations: `tests/test_schema_file_covers_migrations.cjs` (job 250
+  t6-r1-1).** Reads every applied `supabase-migration-*.sql` in order (never 162, 165, 167, 168; 166 is withdrawn),
+  works out what each leaves behind, and checks the test database (full mode) has it: (a) every function created
+  SECURITY DEFINER or granted EXECUTE to anon/authenticated, with the same `prosecdef` and the last explicit grant or
+  revoke for anon and authenticated; (b) every column referencing profiles(id)/auth.users(id), with the ON DELETE
+  action the last migration gave it; (c) every policy on a table with a person column. Later `drop function/table/
+  policy` and `drop column` remove items while reading; what a static read cannot see (a DO block) is in `SUPERSEDED`
+  with its migration. It found, and the file now carries verbatim, each in a marked section: 115 (the two admin-gated
+  knowledge-review functions, granted to authenticated), 133 (`moderation_queue.recipient_id`, on delete set null),
+  155 (`sync_athlete_actions()`'s body; `test_action_mirror.cjs` now holds the copy equal to 155's instead of
+  forbidding it), 158.5's `search_events()` (revoked from anon) and 160.2 (`athlete_outcomes` read/append policies,
+  the `for all` one dropped). Two entries in `SUPERSEDED` are a gap, not a later migration: 130 revoked
+  `ensure_message_request`/`respond_to_message_request` from authenticated, but PUBLIC still holds EXECUTE in the
+  test database until 126.16's ACL loop is carried. When a migration is applied, this suite is what fails until the
+  schema file carries it.
 - **One athlete can't reach another's records: `tests/test_rls_athlete_isolation.cjs` (job 250 t2).** Runs in both
   modes (live, then all). Signed in as A and as anon: SELECT, UPDATE (reassign B's row), DELETE and a forged-id
   INSERT against B's rows in twelve named tables (profiles, athletes, pathway_plan, scout_history, ...), each refused
@@ -1702,7 +1717,7 @@ project, not a from-scratch bootstrap script. The real tables:
   bullet below that says "only to starter" predates 048). Also: sign-up metadata claiming plan elite, is_admin,
   admin_role owner and comps gives a free profile with none of them (the real `handle_new_user()`); A and anon
   cannot INSERT a profiles row; a banned athlete cannot unban themselves; every SECURITY DEFINER function anon or
-  authenticated may EXECUTE is on `CALLABLE` with a reason (38 today; trigger functions are refused a direct call),
+  authenticated may EXECUTE is on `CALLABLE` with a reason (41 today; trigger functions are refused a direct call),
   the admin-gated ones are refused to A, and `SERVICE_ONLY` (increment_scout_usage, reserve_scout_question,
   merge_scout_context, admin_delete_profile_data) is not executable by any client role; a moderator (161) changes
   no plan/admin/role/comp/customer column on anyone's row while an owner can. Server side: `extractProfileUpdates`
@@ -1798,12 +1813,12 @@ and their data goes. Each is proven in the test database, and two tools carry th
   athlete's private events). Run 167, then 168 (OWNER-RUNBOOK.md section 9). **166 was withdrawn and must never
   run** (it would have reopened the athlete side of a pending parent link).
 - **The live probe: `supabase-probe-data-ownership.sql`.** One read-only SELECT over the catalogs, pasted into the
-  SQL Editor; one row per check (area, check_name, PASS/FAIL, evidence), 195 rows in the test database. Areas:
+  SQL Editor; one row per check (area, check_name, PASS/FAIL, evidence), 199 rows in the test database. Areas:
   `rls` (each of t2's 41 relations, plus any other owned table live has), `base policy` (each policy the stand-in
   ASSUMES compared with live, the live text printed in full; every policy on those five base tables; the live
   `is_parent_of()`; `on_auth_user_created`), `profile guard` (the trigger enabled BEFORE UPDATE, its self-editable
   list, the default-deny loop and the plan rule, each of t3's 31 protected columns, live columns the repo does not
-  know), `foreign key` (all 50 to profiles/auth.users with the ON DELETE action t4 proved, plus unknown ones),
+  know), `foreign key` (all 51 to profiles/auth.users with the ON DELETE action t4 proved, plus unknown ones),
   `definer` (every SECURITY DEFINER function anon/authenticated may EXECUTE must be on t3's reviewed list, admin
   ones must check `is_admin`; the four service-only ones callable by neither), `migration` (166 not run, 167, 168).
   `tests/test_probe_data_ownership.cjs`: one statement, no write/DDL/GRANT/set_config outside comments and literals

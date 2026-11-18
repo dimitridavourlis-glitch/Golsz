@@ -45,6 +45,7 @@ const KEPT_DEIDENTIFIED = {
   "error_log.user_id": "privacy.html section 7: 'error reports, with the link to your account removed'.",
   "error_log.resolved_by": "An admin resolving an error report; the report is not the admin's data.",
   "moderation_queue.author_id": "privacy.html section 7: 'moderation records about content you wrote, with the link to your account removed'.",
+  "moderation_queue.recipient_id": "133: a moderation record about content someone else aimed at you is the author's record; the link to you is removed (on delete set null).",
   "moderation_queue.resolved_by": "An admin resolving another person's moderation record.",
   "moderation_appeals.reviewed_by": "An admin reviewing another person's appeal; the appeal is the appellant's.",
   "content_reports.reporter_id": "privacy.html section 7 keeps 'reports you made ... with the link to your account removed' (migration 126.11: on delete set null).",

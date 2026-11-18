@@ -235,10 +235,14 @@ ck("...and the pinned search_path recorded", /search_path=public, pg_temp/.test(
 {
   const SCHEMA = fs.readFileSync(path.join(REPO, "supabase-schema.sql"), "utf8");
   ck("the schema reference carries 152", /152 — sync_athlete_actions/.test(SCHEMA), true);
-  // Deliberately a pointer, not a copy. A second definition of the body would
-  // drift from the one the database actually runs.
-  ck("...as a pointer, not a second copy of the body",
-     /create or replace function public\.sync_athlete_actions/.test(SCHEMA), false);
+  // Carried since AVA job 250 (test_schema_file_covers_migrations.cjs): the test
+  // database must hold the function production runs, or the live probe expects
+  // a world without it. It was a pointer before, so that a second copy could
+  // not drift; the copy is now held to 155's text instead.
+  const MIG155 = fs.readFileSync(path.join(REPO, "supabase-migration-155-sync-category.sql"), "utf8");
+  const body = (s) => (/create or replace function public\.sync_athlete_actions\(\)[\s\S]*?\n\$\$;/.exec(s) || [null])[0];
+  ck("...and carries 155's body verbatim, the last one applied", !!body(MIG155) && body(SCHEMA) === body(MIG155), true);
+  ck("...exactly once", (SCHEMA.match(/create or replace function public\.sync_athlete_actions\(/g) || []).length, 1);
 }
 
 console.log(`\n${p}/${p + f} passed`);

@@ -126,6 +126,7 @@ fk_expected(tbl, col, ref, on_delete) as (values
   ('moderation_appeals', 'user_id', 'public.profiles', 'SET NULL'),
   ('moderation_check_usage', 'user_id', 'public.profiles', 'CASCADE'),
   ('moderation_queue', 'author_id', 'public.profiles', 'SET NULL'),
+  ('moderation_queue', 'recipient_id', 'public.profiles', 'SET NULL'),
   ('moderation_queue', 'resolved_by', 'public.profiles', 'SET NULL'),
   ('outreach_targets', 'user_id', 'public.profiles', 'CASCADE'),
   ('parent_links', 'athlete_id', 'public.profiles', 'NO ACTION'),
@@ -151,6 +152,7 @@ fk_expected(tbl, col, ref, on_delete) as (values
 -- own rows), read (read-only), trigger (Postgres refuses a direct call).
 reviewed_definer(name, kind) as (values
   ('admin_analytics_counts', 'admin'), ('admin_get_model_config', 'admin'), ('admin_moderation_stats', 'admin'),
+  ('admin_list_knowledge_candidates', 'admin'), ('admin_review_knowledge', 'admin'),
   ('admin_review_appeal', 'admin'), ('admin_review_verification', 'admin'), ('admin_scout_cache_stats', 'admin'),
   ('admin_scout_cost_by_plan', 'admin'), ('admin_scout_cost_summary', 'admin'), ('admin_scout_debug', 'admin'),
   ('admin_scout_margin_summary', 'admin'), ('admin_scout_model_mix', 'admin'), ('admin_scout_top_cost_users', 'admin'),
@@ -159,7 +161,7 @@ reviewed_definer(name, kind) as (values
   ('can_message', 'helper'), ('is_admin', 'helper'), ('is_admin_owner', 'helper'), ('is_banned', 'helper'),
   ('is_parent_of', 'helper'), ('is_restricted_minor', 'helper'),
   ('create_passport_share_token', 'own'), ('revoke_passport_share_token', 'own'), ('ensure_message_request', 'own'),
-  ('respond_to_message_request', 'own'), ('record_activity_ping', 'own'), ('request_parent_link', 'own'),
+  ('respond_to_message_request', 'own'), ('record_activity_ping', 'own'), ('sync_athlete_actions', 'own'), ('request_parent_link', 'own'),
   ('pending_parent_link_names', 'own'), ('reserve_trial_question', 'own'), ('release_trial_question', 'own'),
   ('set_athlete_context_field', 'own'), ('log_client_error', 'own'),
   ('get_public_passport', 'read'), ('get_public_passport_by_token', 'read'), ('search_events', 'read'),

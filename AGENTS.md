@@ -130,10 +130,12 @@ node tests/test_<name>.cjs     # one suite
   `events.created_by` is ON DELETE SET NULL, so saved opportunities outlived the account.
   Live checks (owner runs them, neither run yet): `supabase-probe-data-ownership.sql` (one read-only SELECT for the
   SQL Editor, PASS/FAIL per check: RLS on t2's 41 relations, the stand-in's ASSUMED base policies vs live printed in
-  full, the profile guard and t3's 31 protected columns, the 50 foreign keys' ON DELETE, SECURITY DEFINER EXECUTE
+  full, the profile guard and t3's 31 protected columns, the 51 foreign keys' ON DELETE, SECURITY DEFINER EXECUTE
   grants, 166 not run, 167 and 168 applied; suite `test_probe_data_ownership.cjs`: all PASS with every migration,
   only the 167/168 rows FAIL in the live state; its expectations are production's only as far as supabase-schema.sql
-  records it, so t6 carried 126.5/.8/.11/.12/.14/.15; a live FAIL beyond 167/168: find the migration and carry it
+  records it, so t6 carried 126.5/.8/.11/.12/.14/.15, and t6-r1-1 115, 133, 155, 158.5's search_events and 160.2,
+  found by `tests/test_schema_file_covers_migrations.cjs` (every function, person FK and policy an APPLIED migration
+  leaves must be in the test database; it fails until a newly applied migration is carried); a live FAIL beyond 167/168: find the migration and carry it
   into supabase-schema.sql, never a migration's table into the stand-in). `tools/check-live-isolation.cjs`
   (only 200-with-no-row or 401/403 is a PASS; any other answer FAILs as inconclusive): two throwaway athletes from
   `GOLSZ_ISOLATION_{A,B}_{EMAIL,PASSWORD}` (values never printed), A reads/patches B's pathway_plan, scout_history,
