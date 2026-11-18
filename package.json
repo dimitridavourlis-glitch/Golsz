@@ -16,6 +16,7 @@
     "@babel/parser": "^7.29.8",
     "@babel/standalone": "7.23.2",
     "@babel/traverse": "^8.0.4",
+    "@electric-sql/pglite": "0.5.16",
     "terser": "5.37.0"
   },
   "engines": {

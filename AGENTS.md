@@ -59,7 +59,8 @@ publish.** Full detail: CLAUDE.md § What this is; README.md.
 - `tests/`: `test_*.cjs`, `run-all.cjs`, `README.md`, and `_`-prefixed helpers that suites share (not run on their
   own: `_catalog-bridge.cjs`, `_day_parity.cjs`, `_app_mount.cjs`: the app's components run in Node with stand-in hooks;
   `_app_source.cjs`: `appSource()`, the page with `golsz-app.jsx` put back where its block was, which is how suites
-  read the app). `tools/`: the build scripts (`precompile`, `unpublish-internal`) and local preview and timing tools
+  read the app; `_pg.cjs`: `openDb()`, supabase-schema.sql loaded into an in-memory Postgres (PGlite) on top of
+  `tests/fixtures/supabase-stand-in.sql`, with `asUser`/`asAnon`/`asService`). `tools/`: the build scripts (`precompile`, `unpublish-internal`) and local preview and timing tools
   (`preview-public-passport`, `preview-targets`, `preview-onboarding`, `run-onboarding-chrome`, `time-first-screen`,
   `time-pages`). `js/`: `main.js`, `landing.js`, and the generated, committed `app.js` and `i18n/{fr,es,el}.js`.
 - `golsz-guard/`: Claude Code plugin, four skills of project rules. Other agents: read
@@ -74,7 +75,7 @@ publish.** Full detail: CLAUDE.md § What this is; README.md.
 
 ## Development commands
 ```
-npm ci                    # required: suites need @babel/parser and @babel/traverse
+npm ci                    # required: suites need @babel/parser, @babel/traverse and @electric-sql/pglite
 npx serve -l 5173 .       # static preview (.claude/launch.json); or: python3 -m http.server 8000
 npx vercel dev            # run api/ locally; needs the Vercel CLI and env vars
 ```
@@ -109,6 +110,9 @@ node tests/test_<name>.cjs     # one suite
 - `supabase-schema.sql` is an append-only ledger of the live database, not a clean dump: never
   re-run it against live. Trust it over memory (e.g. `profiles` has no `email`, uses `dob`).
   Unapplied migrations are recorded there as NOT YET APPLIED.
+- Its policies, triggers and functions run in tests: `tests/_pg.cjs` (`openDb({ upTo: "live" })` stops before the
+  first pending migration). The stand-in's base policies are ASSUMED, not introspected, until the live probe
+  confirms them. CLAUDE.md § Architecture > Database rules run in tests.
 - Full detail: CLAUDE.md § What this is; § Commands; § Architecture > `supabase-schema.sql`.
 
 ## APIs

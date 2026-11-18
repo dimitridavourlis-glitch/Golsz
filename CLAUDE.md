@@ -23,12 +23,12 @@ below.
 `package.json`, and the repo's best asset is behind it:
 
 ```
-npm ci            # required — 8 suites need @babel/parser and @babel/traverse
+npm ci            # required — suites need @babel/parser, @babel/traverse and @electric-sql/pglite
 npm run check     # syntax-checks every api/*.js, js/*.js and js/i18n/*.js, then runs the suite
 npm run compile   # compiles golsz-app.jsx into js/app.js and js/i18n/{fr,es,el}.js
 ```
 
-`npm run check` is the gate before any push. As of 2026-11-14 it runs **144 plain-Node `.cjs` suites, 7,499
+`npm run check` is the gate before any push. As of 2026-11-18 it runs **145 plain-Node `.cjs` suites, 7,541
 assertions** (`node tests/run-all.cjs` prints the current count), no framework — `tests/run-all.cjs` discovers anything matching `test_*.cjs`. Many suites lift
 real expressions out of the source and `eval` them, so they fail when the source changes rather than when a
 mock does. There is no linter.
@@ -1638,6 +1638,44 @@ project, not a from-scratch bootstrap script. The real tables:
   profile shows their tier, not just your own.
 - Any new table holding a minor's private data should gate access with the same
   `auth.uid() = owner_id OR is_parent_of(owner_id)` pattern `profiles`/`scout_history` already use.
+
+### Database rules run in tests (`tests/_pg.cjs`, AVA job 250)
+
+- **What it does.** `openDb()` boots PGlite (`@electric-sql/pglite`, Postgres 18 compiled to WebAssembly, pinned
+  exactly as a devDependency; in memory, no server, no network, no secrets), loads
+  `tests/fixtures/supabase-stand-in.sql`, then applies `supabase-schema.sql` one statement at a time, so its real
+  policies, triggers and functions run. The stand-in holds what Supabase provides: the roles `anon`,
+  `authenticated` and `service_role` (BYPASSRLS), Supabase's default grants, `auth.users`, `auth.uid()` /
+  `auth.role()` / `auth.jwt()` reading `request.jwt.claims` (including `aal`), `storage.buckets` /
+  `storage.objects` / `storage.foldername()`, pgcrypto in `extensions`, a no-op `net.http_post()` and the
+  `supabase_realtime` publication. It also holds the base tables the schema assumes (profiles, athletes, coaches,
+  agents, clubs, parent_links, scout_history, with the columns its header documents), their base policies
+  (`profiles_self`, `athletes_rw`, `scout_history_read`/`_insert`, `parent_links_read`, `clubs_read`), the pre-004
+  `is_parent_of()` and the `on_auth_user_created` trigger.
+- **Use.** `const pg = await openDb()`; `pg.asUser(uid, (tx) => ..., { aal })`, `pg.asAnon(fn)`,
+  `pg.asService(fn)` run `fn` in one transaction with `SET LOCAL ROLE` and the claims, as PostgREST does;
+  `pg.query()` alone is the superuser with no token (`auth.role()` is null, like the SQL Editor);
+  `createUser(pg, {...})` inserts into `auth.users` so the schema's `handle_new_user()` makes the profile.
+  `openDb({ upTo: "live" })` stops before the first section marked NOT YET APPLIED that holds SQL (165 today;
+  162 has none in this file) and `pg.applyPending()` then applies it, so a test can state what holds on the live
+  database today and after the pending migrations. Boot plus load takes about 5 s.
+- **Skips.** A statement that fails must be on `SKIPPED` in `tests/_pg.cjs` with its reason; any other failure
+  throws with the file line and migration number. Today the list is one entry: `create extension pg_net` (PGlite
+  has none; the stand-in's no-op replaces it). An entry that stops failing is reported as stale.
+- **Found by running it (2026-11-18).** `supabase-schema.sql` altered `stripe_events` (135) without ever creating
+  it; 127's `create table` is now in the file (section "127.1").
+- **What it proves:** the schema's own SQL (RLS policies, `protect_profile_columns()` and other triggers,
+  `security definer` functions, grants and revokes) behaves as written when Postgres runs it under the API roles.
+  `tests/test_schema_in_postgres.cjs` shows the harness is honest: RLS on a real table hides user B's rows from
+  user A while a scratch table with RLS off shows them (RLS never applies to a superuser, so a harness that
+  forgot the role would pass every isolation test), a broken statement fails the load, and 165's checks are
+  absent in live mode and present after it.
+- **What it does NOT prove.** Every base policy and base function in the stand-in is marked ASSUMED, NOT
+  INTROSPECTED: it is written from this file's descriptions, not read from the live database, so a test that
+  passes because of one proves the assumption, not production, until job 250's read-only live probe (t6)
+  confirms them. Also outside it: PostgREST itself (URL filters, `Prefer` headers, column selection), Supabase
+  Auth and the Storage API (only their tables are stood in), `pg_net` sending anything, Realtime, the Admin API
+  calls in `api/*.js`, and anything the live database holds that this file does not record.
 
 ## Current state
 

@@ -6164,6 +6164,18 @@ create policy daily_activity_own_read on daily_activity for select using (
 -- See supabase-migration-135-stripe-events-completed-at.sql for full context.
 -- ============================================================
 
+-- 127.1 — the table 135 alters: the Stripe webhook's replay guard, created by
+-- supabase-migration-127-replay-and-heartbeat.sql (copied from it). This file
+-- carried 127's heartbeat half only (see 127.2) until 2026-11-18, when
+-- tests/_pg.cjs first ran this file in Postgres and 135 failed without it.
+-- Zero policies: written only by api/stripe-webhook.js with the service role.
+create table if not exists stripe_events (
+  id text primary key,
+  type text,
+  received_at timestamptz not null default now()
+);
+alter table stripe_events enable row level security;
+
 alter table stripe_events add column if not exists completed_at timestamptz;
 update stripe_events set completed_at = received_at where completed_at is null;
 create index if not exists stripe_events_incomplete_idx
