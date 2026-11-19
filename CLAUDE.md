@@ -1673,8 +1673,10 @@ project, not a from-scratch bootstrap script. The real tables:
   each side of a pending link the other's id, name and photo only. t6 then carried 126.5, 126.8, 126.11, 126.12,
   126.14 and 126.15 verbatim (section before 135) and 158's `protect_parent_link_columns()` body (section 158): without
   them the test database had reports and appeals deleted with their author (live: kept, author nulled), clubs readable
-  by anon, and four SECURITY DEFINER functions production has that it lacked. 126.1, 126.4, 126.6, 126.7, 126.9,
-  126.10 and 126.16 are still not in the file.
+  by anon, and four SECURITY DEFINER functions production has that it lacked. Still not in the file: 126.1, 126.4,
+  126.6, 126.9 and 126.10 (function bodies, `athletes_read`'s text, function volatility, plain indexes: nothing the
+  coverage suite below compares, so it cannot flag them) and 126.16's ACL loop (the coverage suite's `SUPERSEDED`
+  names its two effects). 126.7's `search_events()` is overtaken by 158.5, which the file carries.
   (Attempt 1 of job 250 t2 read the stale policy as a live gap and wrote a migration 166 that would have reopened
   the athlete side; it was withdrawn before merge. Before writing a fix for a gap found here, check the migration
   files: the schema file can be behind production.)
@@ -1700,7 +1702,8 @@ project, not a from-scratch bootstrap script. The real tables:
   (`athlete_outcomes` read/append policies, the `for all` one dropped). Two entries in `SUPERSEDED` are a gap, not a later migration: 130 revoked
   `ensure_message_request`/`respond_to_message_request` from authenticated, but PUBLIC still holds EXECUTE in the
   test database until 126.16's ACL loop is carried. When a migration is applied, this suite is what fails until the
-  schema file carries it.
+  schema file carries it, which makes it the guard behind the live probe's promise that only the 167 and 168 rows
+  FAIL on live (next section).
 - **One athlete can't reach another's records: `tests/test_rls_athlete_isolation.cjs` (job 250 t2).** Runs in both
   modes (live, then all). Signed in as A and as anon: SELECT, UPDATE (reassign B's row), DELETE and a forged-id
   INSERT against B's rows in twelve named tables (profiles, athletes, pathway_plan, scout_history, ...), each refused
@@ -1778,9 +1781,12 @@ project, not a from-scratch bootstrap script. The real tables:
   survives with A's id nulled outside `KEPT_DEIDENTIFIED` (each entry quotes the privacy.html line that keeps it), every
   row of B's (naming B, not A) is still there unchanged, and a message B sent to A is deleted with A. **Decisions:**
   kept naming A: `admin_action_log.target_id` (the log of admin actions on the account) and `content_reports.target_id`
-  (reports others made about the profile); kept with A's id nulled: error_log, moderation_queue (author and resolver),
-  admin_action_log.admin_id, the reviewer columns of moderation_appeals/verification_requests, and a PUBLIC event's
-  created_by. Reports A made and appeals A filed stay with A's id nulled (`content_reports`/`post_reports.reporter_id`,
+  (reports others made about the profile); kept with A's id nulled: error_log, moderation_queue (author, recipient
+  since 133, and resolver), admin_action_log.admin_id, the reviewer columns of moderation_appeals/verification_requests,
+  and a PUBLIC event's created_by. `PRIVACY_SAYS` maps every entry of both keep-lists to the words in privacy.html's
+  "What we keep after deletion" list that say it stays, and the suite fails if the page loses them (t6-r1-2 added
+  "or content that was sent to you" for the recipient and one line for an administrator's own work; a copy of the page
+  without them failed exactly those 8 privacy checks). Reports A made and appeals A filed stay with A's id nulled (`content_reports`/`post_reports.reporter_id`,
   `moderation_appeals.user_id`: ON DELETE SET NULL since 126.11, in supabase-schema.sql since t6), as privacy.html says
   ("reports you made and appeals you submitted, with the link to your account removed"); t4 had changed that line to
   "deleted" from the stale schema file, and t6 put it back. Messages cascade on both sender and recipient, so B's
@@ -1837,8 +1843,16 @@ and their data goes. Each is proven in the test database, and two tools carry th
   service-only function, an open policy, a changed base policy, INSERT granted, a changed ON DELETE, a withdrawn-166
   policy) FAIL exactly their rows. Its expected values are the test database's, so they are production's only as far
   as supabase-schema.sql records production: the first version promised the owner "only 167/168 FAIL" while the file
-  lacked most of the applied 126, which would have failed eight more rows on live (now carried, above). **A FAIL on
-  live other than 167/168 means the repo's record differs from production.** First grep the migration files
+  lacked most of the applied 126, which would have failed eight more rows on live (now carried, above). **The 167 and
+  168 rows are the only expected FAILs on live**, and `tests/test_schema_file_covers_migrations.cjs` (previous
+  section) is the guard that keeps that honest: it fails whenever an applied migration leaves a function, a person
+  foreign key, a policy or a unique index the schema file lacks. It compares no function bodies, policy text or plain
+  indexes. The bodies the probe compares with the test database's, `protect_profile_columns()` and
+  `admin_delete_profile_data()`, are carried from the last applied migration that changed them (161.3 and 027); its
+  other body checks are rules that the uncarried 126.9 bodies also meet (`is_parent_of()` needs an approved link,
+  admin functions check `is_admin`). The probe's header says the same, and
+  `test_probe_data_ownership.cjs` checks the header names that suite. **A FAIL on live other than 167/168 means the
+  repo's record differs from production.** First grep the migration files
   (`supabase-migration-*.sql`) for the table, policy, key or function: if a migration made it what live prints (as
   126.11 and 126.12 did), carry that migration's SQL verbatim into `supabase-schema.sql` and rerun the suites. Only
   what the stand-in itself creates (the seven base tables' columns, keys and base policies, the pre-004

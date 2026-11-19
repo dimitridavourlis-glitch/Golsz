@@ -97,10 +97,13 @@ The rules were proven in a test copy of the database. These three steps check th
 and close the two gaps the tests found. Do them in this order, after job 250 is on `main`.
 
 a. **Run the probe.** Paste all of `supabase-probe-data-ownership.sql` into the SQL Editor and run it. It only
-   reads. It returns one row per check with PASS or FAIL and the evidence. Expected today: two FAILs, the rows
-   `167 applied ...` and `168 applied ...`. That expectation is the test copy's, and the test copy matches
-   production only as far as the repo records it (it now carries the parts of migration 126 that live has and an
-   earlier version of this probe missed). So any other FAIL means the live database differs from the repo's
+   reads. It returns one row per check with PASS or FAIL and the evidence. Expected today: exactly two FAILs,
+   the rows `167 applied ...` and `168 applied ...`; those two are the only expected FAILs. That expectation is the
+   test copy's, and the test copy matches production only as far as the repo records it. The repo's own check,
+   `tests/test_schema_file_covers_migrations.cjs`, guards this on every change: it fails whenever an applied
+   migration left something (a function the app may call or that bypasses the access rules, a link to a person, an
+   access rule on a table of people's data, a unique index) that the repo's record of the database does not carry.
+   It does not compare the inside of functions or rules word for word. So any other FAIL means the live database differs from the repo's
    record, not necessarily a hole: copy that row (check_name and evidence) into the next agent session, which
    finds the migration that explains it or reports it as a real gap. Do not change the database for it yourself.
    167 and 168 are still safe to apply.
@@ -108,7 +111,8 @@ b. **Apply 167, then 168** in the SQL Editor (`supabase-migration-167-no-self-pr
    `supabase-migration-168-complete-erasure.sql`). Each header has a check to run before, a check to run after,
    and the rollback. **Never run a migration 166:** it was withdrawn (it would have reopened a pending parent
    link). Then run the probe again: the 167 and 168 rows should now read PASS, and so should
-   `166 (withdrawn) has not run`. Any FAIL left is one of the other rows from step a: send it on the same way.
+   `166 (withdrawn) has not run`; every row should read PASS. Any FAIL left is one of the other rows from step a:
+   send it on the same way.
 c. **Run the live check.** Make two throwaway athlete accounts on golsz.com (not admins, not linked to each
    other). As the second one, build a plan and ask Scout one question, so it has rows to protect. Then, in a
    terminal in the project folder, set the four variables (their values stay on your machine; the tool never

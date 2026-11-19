@@ -65,6 +65,13 @@ function writes(sql) {
 }
 const statements = splitStatements(PROBE);
 ck("the probe is one statement", statements.length, 1);
+// The header promises the owner that only the 167 and 168 rows FAIL on live.
+// That holds only while the schema file carries the applied migrations, so
+// it names the suite that fails when it does not.
+const HEADER = PROBE.slice(0, PROBE.search(/^with\b/m));
+const GUARD = "tests/test_schema_file_covers_migrations.cjs";
+ck("the header names the suite that keeps its 'only 167 and 168 FAIL' promise",
+  [HEADER.includes(GUARD), fs.existsSync(path.join(ROOT, GUARD)), /ONLY expected FAILs/.test(HEADER)], [true, true, true]);
 ck("it is a WITH ... SELECT", /^with\b/.test(code(statements[0].text).trim().toLowerCase()) && /\bselect\b[\s\S]*\bfrom checks\b[\s\S]*;\s*$/i.test(statements[0].text), true);
 ck("it holds no write, DDL, GRANT or set_config outside comments and literals", writes(PROBE), []);
 for (const [what, mutant, word] of [

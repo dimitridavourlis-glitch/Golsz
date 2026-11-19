@@ -118,7 +118,7 @@ node tests/test_<name>.cjs     # one suite
   (a new table needs RLS and a seed, or an `ALLOWLIST` entry with a reason) and prints what is open on live.
   The file did not carry every applied migration: 126.2 (`profiles_linked` needs an approved link on both sides,
   plus `pending_parent_link_names()`) was added 2026-11-18, then 126.3b, 158.2 (`handle_new_user()`) and 161 (the
-  live default-deny `protect_profile_columns()`); the rest of 126 is still not in it.
+  live default-deny `protect_profile_columns()`); what of 126 is still not in it is listed below.
   `tests/test_no_self_promotion.cjs` shows an athlete cannot give themselves a paid plan, admin or any other
   protected profiles column (every column but the trigger's self-editable list), that sign-up metadata is not a
   claim, that every SECURITY DEFINER function a client may call is on `CALLABLE` with a reason, that a moderator
@@ -126,18 +126,24 @@ node tests/test_<name>.cjs     # one suite
   (NOT YET APPLIED) revokes INSERT/DELETE on profiles from client roles: delete-then-insert bypassed the trigger.
   `tests/test_account_erasure_in_postgres.cjs` deletes athlete A the way api/delete-account.js does (cache patterns
   from api/_erasure.js, `admin_delete_profile_data`, the auth.users delete) and shows no row still names A outside
-  its keep-list and every row of B's is unchanged. Migration 168 (NOT YET APPLIED) also deletes A's private events:
+  its keep-list and every row of B's is unchanged; `PRIVACY_SAYS` ties each keep-list entry to the words in
+  privacy.html's "What we keep after deletion" list, so the page and the lists cannot drift. Migration 168 (NOT YET
+  APPLIED) also deletes A's private events:
   `events.created_by` is ON DELETE SET NULL, so saved opportunities outlived the account.
   Live checks (owner runs them, neither run yet): `supabase-probe-data-ownership.sql` (one read-only SELECT for the
   SQL Editor, PASS/FAIL per check: RLS on t2's 41 relations, the stand-in's ASSUMED base policies vs live printed in
   full, the profile guard and t3's 31 protected columns, the 51 foreign keys' ON DELETE, SECURITY DEFINER EXECUTE
   grants, 166 not run, 167 and 168 applied; suite `test_probe_data_ownership.cjs`: all PASS with every migration,
-  only the 167/168 rows FAIL in the live state; its expectations are production's only as far as supabase-schema.sql
-  records it, so t6 carried 126.5/.8/.11/.12/.14/.15, and t6-r1-1 115, 133, 155, 144's three indexes, 158.5's
-  search_events and 160.2, found by `tests/test_schema_file_covers_migrations.cjs` (every function, person FK, policy
-  and unique index an APPLIED migration leaves must be in the test database, never counting 151 (`*** DO NOT APPLY`);
-  it also runs the carried sync_athlete_actions() as an athlete; it fails until a newly applied migration is carried); a live FAIL beyond 167/168: find the migration and carry it
-  into supabase-schema.sql, never a migration's table into the stand-in). `tools/check-live-isolation.cjs`
+  only the 167/168 rows FAIL in the live state). On live, the 167 and 168 rows are the ONLY expected FAILs; the
+  expectations are production's only as far as supabase-schema.sql records it, and the guard that keeps that honest
+  is `tests/test_schema_file_covers_migrations.cjs` (every function, person FK, policy and unique index an APPLIED
+  migration leaves must be in the test database, never counting 151 (`*** DO NOT APPLY`); it also runs the carried
+  sync_athlete_actions() as an athlete; it fails until a newly applied migration is carried; it compares no function
+  bodies, policy text or plain indexes). It found what t6-r1-1 carried (115, 133, 155, 144's three indexes, 158.5's
+  search_events, 160.2), after t6 carried 126.5/.8/.11/.12/.14/.15. Still not carried: 126.1/.4/.6/.9/.10 (bodies,
+  policy text, volatility, plain indexes) and 126.16 (its two effects are in the suite's `SUPERSEDED`). A live FAIL
+  beyond 167/168: find the migration and carry it into supabase-schema.sql, never a migration's table into the
+  stand-in. `tools/check-live-isolation.cjs`
   (only 200-with-no-row or 401/403 is a PASS; any other answer FAILs as inconclusive): two throwaway athletes from
   `GOLSZ_ISOLATION_{A,B}_{EMAIL,PASSWORD}` (values never printed), A reads/patches B's pathway_plan, scout_history,
   profiles and self-patches plan/is_admin via PostgREST; `--dry-run` uses a local stub (suite

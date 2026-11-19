@@ -14,12 +14,15 @@
 //   - no row anywhere (every public table, auth.users) still holds A's id,
 //     except KEPT_NAMING_A, each with the privacy.html line that keeps it;
 //   - no row of A's survives with A's id nulled out, except KEPT_DEIDENTIFIED;
+//   - privacy.html's "What we keep after deletion" list says, in the words of
+//     PRIVACY_SAYS, that each entry of both keep-lists stays;
 //   - every row of B's (naming B, not A) is still there, unchanged;
 //   - a message B sent to A goes with A's account (privacy.html section 7).
 // Storage files are removed by the Storage API, not SQL: test_delete_account.cjs
 // asserts the handler lists and deletes both buckets. Here A's storage.objects
 // rows are only counted, to show what the API call has to remove.
 
+const fs = require("fs");
 const path = require("path");
 const { openDb, createUser } = require("./_pg.cjs");
 
@@ -45,7 +48,7 @@ const KEPT_DEIDENTIFIED = {
   "error_log.user_id": "privacy.html section 7: 'error reports, with the link to your account removed'.",
   "error_log.resolved_by": "An admin resolving an error report; the report is not the admin's data.",
   "moderation_queue.author_id": "privacy.html section 7: 'moderation records about content you wrote, with the link to your account removed'.",
-  "moderation_queue.recipient_id": "133: a moderation record about content someone else aimed at you is the author's record; the link to you is removed (on delete set null).",
+  "moderation_queue.recipient_id": "privacy.html section 7: 'moderation records about ... content that was sent to you, with the link to your account removed' (133: on delete set null).",
   "moderation_queue.resolved_by": "An admin resolving another person's moderation record.",
   "moderation_appeals.reviewed_by": "An admin reviewing another person's appeal; the appeal is the appellant's.",
   "content_reports.reporter_id": "privacy.html section 7 keeps 'reports you made ... with the link to your account removed' (migration 126.11: on delete set null).",
@@ -56,6 +59,36 @@ const KEPT_DEIDENTIFIED = {
 };
 // Kept rows must also pass this, else they are leftovers.
 const KEPT_ONLY_WHERE = { "events.created_by": "visibility = 'public'" };
+
+// The words in privacy.html section 7's "What we keep after deletion" list
+// that tell a person each kept entry above stays. Checked below, so the page
+// and the keep-lists cannot drift apart.
+const KEEPS_REPORTS = "reports you made and appeals you submitted, with the link to your account removed";
+const KEEPS_MODERATION = "moderation records about content you wrote or content that was sent to you, with the link to your account removed";
+const KEEPS_ADMIN_WORK = "the error reports, moderation records, appeals and verification requests you resolved or reviewed";
+const PRIVACY_SAYS = {
+  "admin_action_log.target_id": "the log of actions GOLSZ administrators took on your account",
+  "content_reports.target_id": "reports other people made about your profile or messages",
+  "admin_action_log.admin_id": "if you were a GOLSZ administrator, the record of that work, with the link to your account removed: the actions you took",
+  "error_log.user_id": "error reports, with the link to your account removed",
+  "error_log.resolved_by": KEEPS_ADMIN_WORK,
+  "moderation_queue.author_id": KEEPS_MODERATION,
+  "moderation_queue.recipient_id": KEEPS_MODERATION,
+  "moderation_queue.resolved_by": KEEPS_ADMIN_WORK,
+  "moderation_appeals.reviewed_by": KEEPS_ADMIN_WORK,
+  "content_reports.reporter_id": KEEPS_REPORTS,
+  "post_reports.reporter_id": KEEPS_REPORTS,
+  "moderation_appeals.user_id": KEEPS_REPORTS,
+  "verification_requests.reviewed_by": KEEPS_ADMIN_WORK,
+  "events.created_by": "the public events you listed",
+};
+const PRIVACY_PATH = path.join(__dirname, "..", "privacy.html");
+// The keep list's text: from its heading to the end of its <ul>, tags removed.
+const keepListText = (html) => {
+  const start = html.indexOf("What we keep after deletion");
+  const end = start < 0 ? -1 : html.indexOf("</ul>", start);
+  return end < 0 ? "" : html.slice(start, end).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+};
 
 // Leftovers that only a NOT YET APPLIED migration removes: { "table.column": "NNN" }.
 const PENDING_FIXES = { "events.created_by": "168" };
@@ -278,6 +311,12 @@ async function runMode(mode) {
 
 (async () => {
   for (const [k, v] of Object.entries({ ...KEPT_NAMING_A, ...KEPT_DEIDENTIFIED })) ck(`keep-list ${k} has a reason`, v.length > 30, true);
+  ck("PRIVACY_SAYS covers exactly the keep-lists",
+    Object.keys(PRIVACY_SAYS).sort(), Object.keys({ ...KEPT_NAMING_A, ...KEPT_DEIDENTIFIED }).sort());
+  const keepList = keepListText(fs.readFileSync(PRIVACY_PATH, "utf8"));
+  for (const [k, words] of Object.entries(PRIVACY_SAYS)) {
+    ck(`privacy.html's "What we keep after deletion" list covers ${k}: "${words}"`, keepList.includes(words), true);
+  }
   const live = await runMode("live");
   const all = await runMode("all");
   ck("each pending fix is open on live and closed once applied",

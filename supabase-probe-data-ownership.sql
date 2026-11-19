@@ -16,13 +16,15 @@
 --
 -- HOW TO RUN. Paste the whole file into the Supabase SQL Editor and run it.
 -- It returns one row per check: area, check_name, status (PASS or FAIL) and
--- the evidence. Every row should read PASS once migrations 167 and 168 have
--- run. What a FAIL means, by area:
+-- the evidence. Until migrations 167 and 168 have run, their two rows
+-- ('167 applied ...' and '168 applied ...') are the ONLY expected FAILs;
+-- once both have run, every row should read PASS. What a FAIL means, by area:
 --   rls          a table holding people's rows has row level security off
 --                (or is not on live): anyone with the public key could read it.
 --   base policy  the live policy differs from what the test stand-in
---                assumes; the evidence prints the live text in full. Copy it
---                into tests/fixtures/supabase-stand-in.sql and rerun the suites.
+--                assumes; the evidence prints the live text in full. If no
+--                migration file explains it, copy it into
+--                tests/fixtures/supabase-stand-in.sql and rerun the suites.
 --   profile guard  protect_profile_columns() is off, or lets an athlete write
 --                a column the repo protects (plan, is_admin, ...).
 --   foreign key  an ON DELETE action differs from the one the erasure suite
@@ -38,6 +40,29 @@
 -- tests/test_probe_data_ownership.cjs, which also runs this file in the
 -- test database (all PASS with every migration, and in the live state
 -- FAILs exactly the two rows of migrations 167 and 168).
+--
+-- WHY ONLY 167 AND 168. The expected values are the test database's, which
+-- is built from supabase-schema.sql, so they are production's only as far as
+-- that file carries the applied migrations. The guard that keeps the promise
+-- honest is tests/test_schema_file_covers_migrations.cjs: on every change
+-- (npm run check, the deploy gate) it reads every applied
+-- supabase-migration-*.sql and fails when the schema file lacks what one left
+-- behind: a SECURITY DEFINER or client-callable function with its grants, a
+-- foreign key to a person with its ON DELETE action, a policy on a table
+-- holding people's rows, or a unique index. It does not compare function
+-- bodies, policy text or plain indexes. The bodies this probe checks against
+-- the test database's (protect_profile_columns(), admin_delete_profile_data())
+-- are carried from the last applied migration that changed them (161.3, 027);
+-- its other body checks are rules that the uncarried 126.9 bodies also meet
+-- (is_parent_of() needs an approved link, admin functions check is_admin).
+-- So a FAIL on live
+-- other than 167/168 means the repo's record differs from production: first
+-- grep supabase-migration-*.sql for the table, policy, key or function; if a
+-- migration made it what live prints, carry that SQL verbatim into
+-- supabase-schema.sql and rerun the suites. Only the stand-in's own base
+-- tables, base policies, pre-004 is_parent_of() and on_auth_user_created are
+-- corrected in tests/fixtures/supabase-stand-in.sql. If no migration explains
+-- it, it is a live change nobody recorded: a finding for the owner.
 -- ============================================================
 
 with
