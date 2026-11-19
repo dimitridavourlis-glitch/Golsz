@@ -5,22 +5,22 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-Claude Code (AVA job 250, security review of all job changes), 2026-11-19. t6 and t6-r1-2 the same day; t1-t6-r1-1
-on 2026-11-18. Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
+Claude Code (AVA job 250, security review of all job changes, attempt 3), 2026-11-19. t6 and t6-r1-2 the same day;
+t1-t6-r1-1 on 2026-11-18. Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
 
 ## Current Branch
 `ava/250-an-athlete-s-data-stays-theirs` (AVA commits each step, then merges). Branched from fc303bb (main, job 216).
 
 ## Last Completed Work
-- Security review (`git diff -C -C fc303bb..HEAD`): no critical or high finding. Checked: Settings delete (React
-  text only, `deletingRef`, bearer token so no CSRF); 167 (every `insert into profiles` is in the definer
-  `handle_new_user()`; app and api/ never insert/delete profiles as a client); 168 (definer, `search_path`, service
-  only); the schema file's added grants (id-taking definer functions check `auth.uid()`/`is_admin()`); the probe
-  (one SELECT; prints only `is_parent_of()`'s body and policy text, so no function-held secret); the preview (127.0.0.1,
-  traversal-guarded, env overwritten, every non-stand-in fetch refused); PGlite 0.5.16 exact, dev-only, integrity;
-  `npm audit` 0. Fixed: `tools/check-live-isolation.cjs` left a promoted throwaway account promoted; it now sets the
-  column back at once and still FAILs (test: `promote:` restores, new `stuck:` tells the owner; 97/97; the test
-  failed against the old tool).
+- Security review (`git diff -C -C fc303bb..HEAD`, attempts 2-3): no critical or high finding in the changed code.
+  Checked: Settings delete (React text only, `deletingRef`, bearer token so no CSRF; api/ unchanged, the user comes
+  from the verified token); 167 (all 7 `insert into profiles` are in definer `handle_new_user()`); 168 (definer,
+  `search_path`, service only); every grant, revoke, function, policy and DO block added to supabase-schema.sql is
+  verbatim in a migration file (scripted: 22/15/22/2); the probe prints only `is_parent_of()`'s body and policy text
+  (no function-held secret); the preview (127.0.0.1, traversal guard, env overwritten, other fetches refused); no
+  secret patterns in the diff; PGlite 0.5.16 exact, dev-only; `npm audit` 0. Fixed: check-live-isolation.cjs sets a
+  promoted throwaway account back (attempt 2); owner docs now say apply 167 FIRST and soon: this public repo spells
+  out the path it closes (attempt 3; OWNER-RUNBOOK 9, CLAUDE.md, AGENTS.md).
 - Earlier (details: CLAUDE.md "Database rules run in tests" and "An athlete's data stays theirs"): t6 column check
   (127's `ops_heartbeat` carried); t6-r1-2 probe promise + privacy.html section 7 (`PRIVACY_SAYS`); t6-r1-1 coverage
   suite + 115/133/155/144/158.5/160.2 carried; t6 probe, live tool, 126.5-.15; t4 erasure + 168; t3 self-promotion +
@@ -33,9 +33,9 @@ on 2026-11-18. Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
 Job 250 build steps and security review done. Next: regression, final verification.
 
 ## Remaining Tasks
-- OWNER (OWNER-RUNBOOK.md section 9, after the merge): the probe (only the 167/168 rows should FAIL; any other FAIL =
-  live differs from the repo's record), 167 then 168 (never a 166), the probe again (all PASS), then
-  `tools/check-live-isolation.cjs`.
+- OWNER (OWNER-RUNBOOK.md section 9): 167 FIRST, as soon as possible; then the probe (only 167/168 FAIL, or only 168
+  if 167 ran; any other FAIL = live differs from the repo's record), 168 (never a 166), the probe again (all PASS),
+  then `tools/check-live-isolation.cjs`.
 - OWNER: migration 165 NOT YET APPLIED; one real Basic purchase; LEGAL-REVIEW-BRIEF.md; admin MFA; Vercel Pro; PITR
   drill; portal plan switching; uptime probe; the daily check-in right after "Build my plan".
 - Agent-doable: carry the rest of 126 that the coverage suite cannot see: 126.1 (reserve_scout_question/
@@ -54,11 +54,11 @@ Job 250 build steps and security review done. Next: regression, final verificati
   base policies (each ASSUMED); what a migration made goes in supabase-schema.sql, verbatim.
 
 ## Latest Test / Build Status
-2026-11-19 (t6), by name via `$AVA_RUN`: probe_data_ownership 29/29 (live state: 2 FAIL of 199, exactly 167 and 168),
-check_live_isolation 81/81, schema_file_covers 21/21, schema_in_postgres 42/42, migration_hygiene 22/22,
-health_alert 31/31. t6-r1-2: account_erasure_in_postgres 52, legal_consistency 69, legal_pages_visible 6. t6-r1-1:
-action_mirror 57, no_self_promotion 349, rls_athlete_isolation 639. Security review: check_live_isolation 97/97,
-`npm audit` 0 vulnerabilities. The full suite: AVA's regression step.
+2026-11-19, by name via `$AVA_RUN`, security review attempt 3: check_live_isolation 97, compiled_artifact 17,
+no_self_promotion 349, rls_athlete_isolation 639, account_erasure_in_postgres 52, probe_data_ownership 29 (live state: 2
+FAIL of 199, exactly 167 and 168), delete_account 35, schema_file_covers 21, first_screen_design 78, static_cache_headers
+11, unpublish_internal 53; `npm audit` 0. Earlier (t6, t6-r1-*): schema_in_postgres 42, migration_hygiene 22,
+health_alert 31, legal_consistency 69, legal_pages_visible 6, action_mirror 57. Full suite: AVA's regression step.
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
@@ -75,8 +75,8 @@ action_mirror 57, no_self_promotion 349, rls_athlete_isolation 639. Security rev
   reader; web fonts; Scout's today card in fr/es/el.
 
 ## Next Recommended Action
-Owner: OWNER-RUNBOOK.md section 9. Agent, if the probe FAILs a row beyond 167/168 on live: carry the migration that
-explains it into supabase-schema.sql (only the stand-in's own base tables/policies go in the stand-in), then rerun.
+Owner: apply 167 now, then OWNER-RUNBOOK.md section 9. Agent, if the probe FAILs a row beyond 167/168 on live: carry
+the migration that explains it into supabase-schema.sql (stand-in: only its own base tables/policies), then rerun.
 
 ---
 _How to update: overwrite the sections above (do not append a log); put the agent name

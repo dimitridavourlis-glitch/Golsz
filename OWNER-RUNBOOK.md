@@ -94,7 +94,13 @@ New admins are moderators. To create an owner from the SQL Editor:
 ## 9. Prove an athlete's data stays theirs on the live database (AVA job 250)
 
 The rules were proven in a test copy of the database. These three steps check that production behaves the same,
-and close the two gaps the tests found. Do them in this order, after job 250 is on `main`.
+and close the two gaps the tests found. Do them in this order, after job 250 is on `main`, with one exception:
+**apply 167 first, as soon as you read this** (`supabase-migration-167-no-self-promotion.sql`, with the checks in
+its header). This repository is public, and 167's header and `tests/test_no_self_promotion.cjs` spell out the path
+it closes: a signed-in athlete deletes their own profile row and inserts a new one with a paid plan and admin rights.
+Whether production is open to it depends on a rule the repo has never read from production (the probe prints it),
+and 167 is safe either way: it removes two permissions that nothing in the app or api/ uses, and it needs nothing
+else from job 250. If you ran 167 first, step a expects one FAIL only, the `168 applied ...` row.
 
 a. **Run the probe.** Paste all of `supabase-probe-data-ownership.sql` into the SQL Editor and run it. It only
    reads. It returns one row per check with PASS or FAIL and the evidence. Expected today: exactly two FAILs,

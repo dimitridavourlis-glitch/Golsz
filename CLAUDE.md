@@ -1918,8 +1918,10 @@ you add another place that surfaces a Message button, it doesn't need any follow
   the pre/post checks, the rollback, and the separate (owner's) one-line cleanup for private events already orphaned.
 - **Migration 167 (no INSERT or DELETE on profiles from anon/authenticated, AVA job 250 t3) is NOT YET APPLIED
   (2026-11-18).** Closes delete-then-insert of a promoted profile (see "No one can give themselves a paid plan or
-  admin rights"). Run it in the SQL Editor once job 250 is on `main`; its header has the pre/post checks and the
-  rollback. Nothing in the app or api/ inserts or deletes profiles rows as a client role.
+  admin rights"). Run it in the SQL Editor FIRST and as soon as possible, before the probe if need be (security
+  review, 2026-11-19: this public repo spells out the path it closes, and 167 needs nothing else from job 250); its
+  header has the pre/post checks and the rollback. Nothing in the app or api/ inserts or deletes profiles rows as a
+  client role: every `insert into profiles` is in the SECURITY DEFINER `handle_new_user()`.
 - **Migration 165 (outreach_targets caps + `updated_at` trigger, AVA job 184) is NOT YET APPLIED (2026-11-06).**
   Additive, and the app does not depend on it; run it in the SQL Editor once job 184 is on `main` (its header has
   the pre/post checks and the rollback). See "Target clubs/coaches and outreach drafts".
