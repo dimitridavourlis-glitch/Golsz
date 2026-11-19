@@ -1688,7 +1688,8 @@ project, not a from-scratch bootstrap script. The real tables:
   SECURITY DEFINER or granted EXECUTE to anon/authenticated, with the same `prosecdef` and the last explicit grant or
   revoke for anon and authenticated; (b) every column referencing profiles(id)/auth.users(id), with the ON DELETE
   action the last migration gave it; (c) every policy on a table with a person column; (d) every unique index, by name
-  and table (two today). Later `drop function/table/policy/index` and `drop column` remove items while reading; what
+  and table (two today); (e) every column a migration creates or adds (485 today; the probe's profile guard reads every
+  live profiles column). Later `drop function/table/policy/index`, `drop column` and `rename column` remove items while reading; what
   a static read cannot see (a DO block) is in `SUPERSEDED` with its migration. Then it runs the carried
   `sync_athlete_actions()` as an athlete, the way the app calls it (`sb.rpc("sync_athlete_actions")`, no arguments,
   after a `pathway_plan` save): three calls (insert, the same plan again, the step ticked) must each succeed, leave
@@ -1699,7 +1700,9 @@ project, not a from-scratch bootstrap script. The real tables:
   155 (`sync_athlete_actions()`'s body; `test_action_mirror.cjs` now holds the copy equal to 155's instead of
   forbidding it), 144's three indexes (without `athlete_actions_legacy_idx` every sync call raised 42P10 in the test
   database: its ON CONFLICT names that partial index), 158.5's `search_events()` (revoked from anon) and 160.2
-  (`athlete_outcomes` read/append policies, the `for all` one dropped). Two entries in `SUPERSEDED` are a gap, not a later migration: 130 revoked
+  (`athlete_outcomes` read/append policies, the `for all` one dropped). (e) found section 127.2 creating
+  `ops_heartbeat (id, beat_at)` where 127 and `api/health-alert.js` use `(name, last_ok_at)`; 127's SQL is now carried
+  (t6, 2026-11-19). Two entries in `SUPERSEDED` are a gap, not a later migration: 130 revoked
   `ensure_message_request`/`respond_to_message_request` from authenticated, but PUBLIC still holds EXECUTE in the
   test database until 126.16's ACL loop is carried. When a migration is applied, this suite is what fails until the
   schema file carries it, which makes it the guard behind the live probe's promise that only the 167 and 168 rows
@@ -1846,8 +1849,8 @@ and their data goes. Each is proven in the test database, and two tools carry th
   lacked most of the applied 126, which would have failed eight more rows on live (now carried, above). **The 167 and
   168 rows are the only expected FAILs on live**, and `tests/test_schema_file_covers_migrations.cjs` (previous
   section) is the guard that keeps that honest: it fails whenever an applied migration leaves a function, a person
-  foreign key, a policy or a unique index the schema file lacks. It compares no function bodies, policy text or plain
-  indexes. The bodies the probe compares with the test database's, `protect_profile_columns()` and
+  foreign key, a policy, a unique index or a column the schema file lacks. It compares no function bodies, policy text
+  or plain indexes. The bodies the probe compares with the test database's, `protect_profile_columns()` and
   `admin_delete_profile_data()`, are carried from the last applied migration that changed them (161.3 and 027); its
   other body checks are rules that the uncarried 126.9 bodies also meet (`is_parent_of()` needs an approved link,
   admin functions check `is_admin`). The probe's header says the same, and

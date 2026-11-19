@@ -15,7 +15,10 @@
 //   (c) every policy created on a table with a person column;
 //   (d) every unique index, by name, on its table (a partial one is what an
 //       ON CONFLICT ... WHERE infers against: without 144's, the carried
-//       sync_athlete_actions() raised 42P10 on every call).
+//       sync_athlete_actions() raised 42P10 on every call);
+//   (e) every column a migration creates or adds, on its table (the probe's
+//       profile guard reads every live profiles column; 127.2 had carried
+//       ops_heartbeat with columns api/health-alert.js never writes).
 // A later migration that drops an item (drop function/table/policy/index, drop
 // column) removes it while reading. What a static read cannot see (a DO-block
 // loop, a rename) goes in SUPERSEDED with the migration that changed it.
@@ -58,6 +61,7 @@ const SUPERSEDED = {
   // away first. Remove both entries once 126.16 is carried.
   "function ensure_message_request": "130 revoked it from authenticated; reachable here through PUBLIC until 126.16's ACL loop is carried.",
   "function respond_to_message_request": "130, as ensure_message_request.",
+  "column plan_config.price_usd": "120 renamed it to price_eur in a DO block (after an information_schema check); supabase-schema.sql creates price_eur.",
 };
 
 let p = 0, f = 0;
@@ -127,12 +131,14 @@ function funcNames(list) {
 // { functions: Map name -> { secdef, grants: {anon, authenticated}, from },
 //   fks: Map "table.column" -> { action, ref, from },
 //   policies: Map "table policy" -> { table, name, from },
-//   uniqueIndexes: Map name -> { table, from } }
+//   uniqueIndexes: Map name -> { table, from },
+//   columns: Map "table.column" -> { from } }
 function expectedFromMigrations(files) {
   const functions = new Map();
   const fks = new Map();
   const policies = new Map();
   const uniqueIndexes = new Map();
+  const columns = new Map();
   const roleGrant = (fname, roles, value, from) => {
     const fn = functions.get(fname);
     for (const r of roles) {
@@ -178,6 +184,7 @@ function expectedFromMigrations(files) {
           } else if (!/^(?:constraint|primary key|unique|check|exclude)\b/i.test(def)) {
             const col = /^([\w"]+) /.exec(def);
             const r = PERSON_REF.exec(def);
+            if (col) columns.set(`${table}.${ident(col[1])}`, { from });
             if (col && r) fks.set(`${table}.${ident(col[1])}`, { action: deleteAction(r[2]), ref: r[1].toLowerCase(), from });
           }
         }
@@ -186,6 +193,7 @@ function expectedFromMigrations(files) {
         for (const act of topLevel(m[2])) {
           let a;
           if ((a = /^add (?:column )?(?:if not exists )?([\w"]+) (.*)$/i.exec(act)) && !/^add (?:constraint|primary|unique|check|foreign)\b/i.test(act)) {
+            columns.set(`${table}.${ident(a[1])}`, { from });
             const r = PERSON_REF.exec(a[2]);
             if (r) fks.set(`${table}.${ident(a[1])}`, { action: deleteAction(r[2]), ref: r[1].toLowerCase(), from });
           } else if ((a = /^add (?:constraint [\w"]+ )?foreign key ?\( ?([\w"]+) ?\) (.*)$/i.exec(act))) {
@@ -193,11 +201,16 @@ function expectedFromMigrations(files) {
             if (r) fks.set(`${table}.${ident(a[1])}`, { action: deleteAction(r[2]), ref: r[1].toLowerCase(), from });
           } else if ((a = /^drop column (?:if exists )?([\w"]+)/i.exec(act))) {
             fks.delete(`${table}.${ident(a[1])}`);
+            columns.delete(`${table}.${ident(a[1])}`);
+          } else if ((a = /^rename (?:column )?([\w"]+) to ([\w"]+)$/i.exec(act))) {
+            columns.delete(`${table}.${ident(a[1])}`);
+            columns.set(`${table}.${ident(a[2])}`, { from });
           }
         }
       } else if ((m = /^drop table (?:if exists )?(.+?)(?: cascade| restrict)?$/i.exec(s))) {
         for (const t of topLevel(m[1]).map(relName)) {
           for (const k of [...fks.keys()]) if (k.startsWith(`${t}.`)) fks.delete(k);
+          for (const k of [...columns.keys()]) if (k.startsWith(`${t}.`)) columns.delete(k);
           for (const [k, v] of [...policies]) if (v.table === t) policies.delete(k);
           for (const [k, v] of [...uniqueIndexes]) if (v.table === t) uniqueIndexes.delete(k);
         }
@@ -225,7 +238,7 @@ function expectedFromMigrations(files) {
     const granted = Object.values(fn.grants).some((v) => v === true);
     if (!fn.secdef && !granted) functions.delete(name);
   }
-  return { functions, fks, policies, uniqueIndexes };
+  return { functions, fks, policies, uniqueIndexes, columns };
 }
 
 // ---- The test database's catalog ----
@@ -267,7 +280,14 @@ async function catalog(pg) {
       join pg_class t on t.oid = i.indrelid
       join pg_namespace tn on tn.oid = t.relnamespace
      where tn.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')`);
-  return { procs, fks, policies, indexes, owned: new Set(owned.map((r) => r.tbl)) };
+  const columns = await q(`
+    select (case when n.nspname = 'public' then c.relname else n.nspname || '.' || c.relname end) || '.' || a.attname as key
+      from pg_attribute a
+      join pg_class c on c.oid = a.attrelid
+      join pg_namespace n on n.oid = c.relnamespace
+     where a.attnum > 0 and not a.attisdropped and c.relkind in ('r', 'p')
+       and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')`);
+  return { procs, fks, policies, indexes, owned: new Set(owned.map((r) => r.tbl)), columns: new Set(columns.map((r) => r.key)) };
 }
 
 // Compares what the migrations leave behind with the catalog; returns the
@@ -309,6 +329,9 @@ function compare(expected, cat) {
     if (!cat.indexes.some((r) => r.name === name && r.tbl === idx.table && r.uniq)) {
       problems.push({ key, what: `missing, or not unique on ${idx.table} (created by ${idx.from})` });
     }
+  }
+  for (const [col, c] of expected.columns) {
+    if (!cat.columns.has(col)) problems.push({ key: `column ${col}`, what: `missing (added by ${c.from})` });
   }
   return problems;
 }
@@ -404,6 +427,12 @@ if (require.main === module) {
     tmp("002-b", "drop index if exists public.v_k2_idx;")]);
     ck("reader: unique indexes (not plain ones), a later drop index removes one",
       [...r3.uniqueIndexes].map(([k, v]) => `${k}:${v.table}`), ["v_k_idx:v"]);
+    const r4 = read([tmp("001-a", "create table w (id text primary key, n numeric(10,2) not null, constraint w_n check (n > 0));\n" +
+      "alter table public.w add column if not exists a int, add column b text, add constraint w_b unique (b);\n" +
+      "create table gone (k int);"),
+    tmp("002-b", "alter table w drop column if exists a, rename column n to amount; drop table gone;")]);
+    ck("reader: columns from create table and add column; drop column, rename and drop table remove them",
+      [...r4.columns.keys()].sort(), ["w.amount", "w.b", "w.id"]);
     ck("reader: only the header's *** DO NOT APPLY counts",
       [header("-- 1\n--\n-- *** DO NOT APPLY. ***\n\ndrop index x;\n"), header("create table t (k int);\n-- *** DO NOT APPLY\n")]
         .map((h) => /\*\*\* DO NOT APPLY/.test(h)), [true, false]);
@@ -415,19 +444,23 @@ if (require.main === module) {
       [...NEVER_APPLIED], ["151"]);
     ck("reads the applied migrations only (none pending, never 166, never 151)",
       files.some((x) => PENDING.has(x.num) || WITHDRAWN.has(x.num) || NEVER_APPLIED.has(x.order)), false);
-    ck("found a real amount to check (functions, foreign keys, policies, unique indexes)",
-      [expected.functions.size > 50, expected.fks.size > 40, expected.policies.size > 80, expected.uniqueIndexes.size >= 2],
-      [true, true, true, true]);
+    ck("found a real amount to check (functions, foreign keys, policies, unique indexes, columns)",
+      [expected.functions.size > 50, expected.fks.size > 40, expected.policies.size > 80, expected.uniqueIndexes.size >= 2,
+        expected.columns.size > 300],
+      [true, true, true, true, true]);
     ck("144's partial unique index is expected (151's drop is not read)",
       expected.uniqueIndexes.has("athlete_actions_legacy_idx"), true);
+    ck("every profiles column a migration added is expected (the probe's profile guard reads them all)",
+      ["goal_source", "admin_role", "current_period_end"].map((c) => expected.columns.has(`profiles.${c}`)), [true, true, true]);
     const open = problems.filter((x) => !SUPERSEDED[x.key]);
     for (const x of open) console.log(`      ${x.key}: ${x.what}`);
-    ck("every function, person foreign key and policy an applied migration leaves is in supabase-schema.sql",
+    ck("every function, person foreign key, policy, unique index and column an applied migration leaves is in supabase-schema.sql",
       open.map((x) => x.key), []);
     const stale = Object.keys(SUPERSEDED).filter((k) => !problems.some((x) => x.key === k));
     ck("every SUPERSEDED entry still differs (else remove it)", stale, []);
     console.log(`  checked ${expected.functions.size} functions, ${expected.fks.size} person foreign keys, ` +
-      `${expected.policies.size} policies, ${expected.uniqueIndexes.size} unique indexes from ${files.length} applied migrations`);
+      `${expected.policies.size} policies, ${expected.uniqueIndexes.size} unique indexes, ${expected.columns.size} columns ` +
+      `from ${files.length} applied migrations`);
 
     // ---- The carried sync runs, as the app calls it ----
     const run = await syncRuns();

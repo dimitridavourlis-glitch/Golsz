@@ -49,7 +49,8 @@
 -- supabase-migration-*.sql and fails when the schema file lacks what one left
 -- behind: a SECURITY DEFINER or client-callable function with its grants, a
 -- foreign key to a person with its ON DELETE action, a policy on a table
--- holding people's rows, or a unique index. It does not compare function
+-- holding people's rows, a unique index, or a column (the profile guard
+-- below reads every live profiles column). It does not compare function
 -- bodies, policy text or plain indexes. The bodies this probe checks against
 -- the test database's (protect_profile_columns(), admin_delete_profile_data())
 -- are carried from the last applied migration that changed them (161.3, 027);

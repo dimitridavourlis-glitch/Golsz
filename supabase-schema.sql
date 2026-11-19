@@ -7518,11 +7518,22 @@ alter table scout_routing_log
 -- 127.2 — the heartbeat the outage watchdog reads. One row, stamped by the
 -- cron; api/target-followup-reminders.js checks its age before anything else
 -- it does, so the monitor's own monitor survives a failure in the reminders.
+-- Carried verbatim from supabase-migration-127-replay-and-heartbeat.sql (AVA
+-- job 250 t6, 2026-11-19). This section used to create (id, beat_at), columns
+-- api/health-alert.js (on_conflict=name) and the reminders (last_ok_at) never
+-- use; tests/test_schema_file_covers_migrations.cjs (e) found it.
 create table if not exists ops_heartbeat (
-  id text primary key,
-  beat_at timestamptz not null default now()
+  name text primary key,
+  last_ok_at timestamptz not null default now()
 );
+
 alter table ops_heartbeat enable row level security;
+-- Deliberately zero policies. Written by api/health-alert.js and read by
+-- api/target-followup-reminders.js, both with the service-role key. A
+-- client that could read this would know precisely when nobody is watching.
+
+comment on table ops_heartbeat is
+  'One row per scheduled job (name = job), stamped with last_ok_at on each successful run. Dead-man''s switch for the GitHub Actions health-alert schedule, which GitHub disables silently after 60 days of repo inactivity. Read by api/target-followup-reminders.js. Service-role only (RLS on, no policies). See migration 127.';
 
 -- VERIFY (run separately):
 --   select column_name from information_schema.columns

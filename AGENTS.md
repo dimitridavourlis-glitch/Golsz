@@ -136,11 +136,12 @@ node tests/test_<name>.cjs     # one suite
   grants, 166 not run, 167 and 168 applied; suite `test_probe_data_ownership.cjs`: all PASS with every migration,
   only the 167/168 rows FAIL in the live state). On live, the 167 and 168 rows are the ONLY expected FAILs; the
   expectations are production's only as far as supabase-schema.sql records it, and the guard that keeps that honest
-  is `tests/test_schema_file_covers_migrations.cjs` (every function, person FK, policy and unique index an APPLIED
+  is `tests/test_schema_file_covers_migrations.cjs` (every function, person FK, policy, unique index and column an APPLIED
   migration leaves must be in the test database, never counting 151 (`*** DO NOT APPLY`); it also runs the carried
   sync_athlete_actions() as an athlete; it fails until a newly applied migration is carried; it compares no function
   bodies, policy text or plain indexes). It found what t6-r1-1 carried (115, 133, 155, 144's three indexes, 158.5's
-  search_events, 160.2), after t6 carried 126.5/.8/.11/.12/.14/.15. Still not carried: 126.1/.4/.6/.9/.10 (bodies,
+  search_events, 160.2), after t6 carried 126.5/.8/.11/.12/.14/.15; its column check then found 127.2's ops_heartbeat
+  columns wrong (now 127's `name`, `last_ok_at`). Still not carried: 126.1/.4/.6/.9/.10 (bodies,
   policy text, volatility, plain indexes) and 126.16 (its two effects are in the suite's `SUPERSEDED`). A live FAIL
   beyond 167/168: find the migration and carry it into supabase-schema.sql, never a migration's table into the
   stand-in. `tools/check-live-isolation.cjs`

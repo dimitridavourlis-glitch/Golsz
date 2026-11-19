@@ -102,7 +102,8 @@ a. **Run the probe.** Paste all of `supabase-probe-data-ownership.sql` into the 
    test copy's, and the test copy matches production only as far as the repo records it. The repo's own check,
    `tests/test_schema_file_covers_migrations.cjs`, guards this on every change: it fails whenever an applied
    migration left something (a function the app may call or that bypasses the access rules, a link to a person, an
-   access rule on a table of people's data, a unique index) that the repo's record of the database does not carry.
+   access rule on a table of people's data, a unique index, a column) that the repo's record of the database does not
+   carry.
    It does not compare the inside of functions or rules word for word. So any other FAIL means the live database differs from the repo's
    record, not necessarily a hole: copy that row (check_name and evidence) into the next agent session, which
    finds the migration that explains it or reports it as a real gap. Do not change the database for it yourself.
