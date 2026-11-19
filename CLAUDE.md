@@ -1870,11 +1870,16 @@ and their data goes. Each is proven in the test database, and two tools carry th
   to elite and is_admin to true; then B's rows must be unchanged. A table with no row of B's FAILs as vacuous. Every
   request is filtered to A's or B's id; both sessions are signed out. Only a real refusal is a PASS: 200 with no
   row (RLS hid it) or 401/403; a self-promotion PASSes only when the PATCH answered 200 (the trigger reverted it) or
-  401/403 AND A's row reads back unchanged. Any other answer to an attempt or a read-back (5xx, 400, 429, a body
+  401/403 AND A's row reads back unchanged. A self-promotion that got through still FAILs, and the tool at once
+  PATCHes the old value back and reads it again (security review, 2026-11-19: otherwise a throwaway account whose
+  password sits in an env var would keep Elite or admin rights, without MFA until 162, until someone reset it by
+  hand); the line says whether that held, and only if not tells the owner to reset A in the SQL Editor. Any other
+  answer to an attempt or a read-back (5xx, 400, 429, a body
   that is not a list) FAILs as "inconclusive" (`answer()`), so an outage can never print PASS. `--dry-run` runs
   the same code against a local stub (127.0.0.1, RLS as production has it). `tests/test_check_live_isolation.cjs`:
-  the dry run prints 11 PASS lines; a stub that leaks one rule (`read:`, `patch:`, `promote:`) makes exactly that
-  line FAIL; six requests answered 503/400/429/503/500/502 (a read, a PATCH, both self-promotions, B's read-back)
+  the dry run prints 11 PASS lines; a stub that leaks one rule (`read:`, `patch:`, `promote:`, and `stuck:`, a
+  promotion the tool cannot set back) makes exactly that line FAIL, `promote:` ends with A's old value restored and
+  `stuck:` with the reset instruction; six requests answered 503/400/429/503/500/502 (a read, a PATCH, both self-promotions, B's read-back)
   each make exactly their line FAIL as inconclusive; a wrong
   password is refused naming the variables, never the value; the CLI refuses without both logins before any
   network; nothing printed holds a stub token or password.

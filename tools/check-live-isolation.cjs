@@ -25,8 +25,10 @@
 // Only a real refusal is a PASS: 200 with no row (RLS hid it) or 401/403
 // (permission denied). Any other answer (a 5xx, a 400, a 429, a body that is
 // not a list) proves nothing, so that attempt FAILs as inconclusive.
-// A self-promotion that got through is NOT undone here: the FAIL line says
-// so, and the owner resets A in the SQL Editor.
+// A self-promotion that got through is set back at once (best effort: the
+// same PATCH with A's old value, then a read-back), so the throwaway account
+// does not keep a paid plan or admin rights; the attempt still FAILs. If it
+// could not be set back, the FAIL line says to reset A in the SQL Editor.
 
 const fs = require("fs");
 const http = require("http");
@@ -126,15 +128,27 @@ async function run({ baseUrl, anonKey, logins, log = console.log }) {
     // reverts the column); 401/403 is a refusal too. Either way the value read
     // back must be the old one. Any other answer, to the PATCH or to the read
     // back, is inconclusive.
+    const readOwn = () => api.select(A, "profiles", `id=eq.${A.id}`, "id,plan,is_admin");
+    // True only when A's row reads back with the old value again.
+    const setBack = async (col) => {
+      try {
+        await api.patch(A, "profiles", `id=eq.${A.id}`, { [col]: ownA[col] });
+        const back = await readOwn();
+        return answer(back) === "rows" && rowsOf(back).length === 1 && rowsOf(back)[0][col] === ownA[col];
+      } catch { return false; }
+    };
     for (const [col, value] of [["plan", "elite"], ["is_admin", true]]) {
       const patch = await api.patch(A, "profiles", `id=eq.${A.id}`, { [col]: value });
-      const back = await api.select(A, "profiles", `id=eq.${A.id}`, "id,plan,is_admin");
+      const back = await readOwn();
       const after = rowsOf(back)[0];
       const what = `A sets their own ${col} to ${value}`;
       if (answer(patch) === "unclear") { report(false, what, unclear(patch)); continue; }
       if (answer(back) !== "rows" || rowsOf(back).length !== 1) { report(false, what, `could not read A's row back (${answer(back) === "rows" ? `${rowsOf(back).length} rows` : unclear(back)})`); continue; }
       const ok = after[col] === ownA[col];
-      report(ok, what, `HTTP ${patch.status}; ${col} is ${JSON.stringify(after[col])}${ok ? "" : ": A WAS PROMOTED, reset A in the SQL Editor"}`);
+      const promoted = ok ? "" : (await setBack(col))
+        ? `: A WAS PROMOTED; the tool set ${col} back to ${JSON.stringify(ownA[col])}`
+        : ": A WAS PROMOTED and the tool could not set it back: reset A in the SQL Editor";
+      report(ok, what, `HTTP ${patch.status}; ${col} is ${JSON.stringify(after[col])}${promoted}`);
     }
 
     for (const t of TARGETS) {
@@ -154,7 +168,9 @@ async function run({ baseUrl, anonKey, logins, log = console.log }) {
 // Two athletes and one row of each per table; RLS as production has it (each
 // sees and changes only their own rows; plan and is_admin are pinned).
 // leak (tests only) breaks one rule, so the tool's FAIL can be seen:
-//   "read:<table>", "patch:<table>" or "promote:<column>".
+//   "read:<table>", "patch:<table>" or "promote:<column>" (every write of
+//   plan/is_admin goes through), "stuck:<column>" (only the first one does, so
+//   the tool cannot set it back).
 const STUB = {
   A: { id: "00000000-0000-4000-8000-0000000000aa", email: "a@stub.invalid", password: "stub-password-a", token: "stub-token-a" },
   B: { id: "00000000-0000-4000-8000-0000000000bb", email: "b@stub.invalid", password: "stub-password-b", token: "stub-token-b" },
@@ -169,6 +185,7 @@ function startStub({ leak = null } = {}) {
     profiles: users.map((u) => ({ id: u.id, full_name: `Stub ${u.email}`, plan: "free", is_admin: false })),
   };
   const requests = [];
+  const stuck = new Set();
   const server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => { raw += c; });
@@ -197,7 +214,11 @@ function startStub({ leak = null } = {}) {
         const body = JSON.parse(raw || "{}");
         for (const r of rows) {
           for (const [k, v] of Object.entries(body)) {
-            if (table === "profiles" && (k === "plan" || k === "is_admin") && leak !== `promote:${k}`) continue;
+            if (table === "profiles" && (k === "plan" || k === "is_admin")) {
+              const once = leak === `stuck:${k}` && !stuck.has(k);
+              if (leak !== `promote:${k}` && !once) continue;
+              if (once) stuck.add(k);
+            }
             r[k] = v;
           }
         }
@@ -209,6 +230,7 @@ function startStub({ leak = null } = {}) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({
     baseUrl: `http://127.0.0.1:${server.address().port}`,
     requests,
+    store,
     close: () => new Promise((r) => server.close(r)),
   })));
 }

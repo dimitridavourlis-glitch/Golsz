@@ -5,35 +5,32 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-Claude Code (AVA job 250, t6 after its sub-steps: verified, column check added), 2026-11-19. t6-r1-2 the same day;
-t1-t6-r1-1 on 2026-11-18. Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
+Claude Code (AVA job 250, security review of all job changes), 2026-11-19. t6 and t6-r1-2 the same day; t1-t6-r1-1
+on 2026-11-18. Before: Claude Code (AVA job 216, merged as #16), 2026-11-14.
 
 ## Current Branch
 `ava/250-an-athlete-s-data-stays-theirs` (AVA commits each step, then merges). Branched from fc303bb (main, job 216).
 
 ## Last Completed Work
-- t6 (returned after t6-r1-1/-2): reran probe_data_ownership 29/29, check_live_isolation 81/81, schema_file_covers
-  19/19. The coverage suite now also checks (e) every column an applied migration creates or adds (485; the probe's
-  profile guard reads every live profiles column; `plan_config.price_usd` is in SUPERSEDED, 120 renamed it in a DO
-  block). Run on the unchanged schema file it FAILed exactly `ops_heartbeat.name`/`last_ok_at`: section 127.2
-  created `(id, beat_at)`, which api/health-alert.js never writes; 127's SQL is now carried verbatim (21/21). Checked
-  by script: the 40 profiles columns = the probe's 31 protected + 10 self-editable; the base tables' policies from
-  every applied migration = the probe's row-21 lists.
-- t6-r1-2: the probe header, OWNER-RUNBOOK.md 9a/9b, CLAUDE.md and AGENTS.md now say the 167 and 168 rows are the
-  ONLY expected FAILs on live and name `tests/test_schema_file_covers_migrations.cjs` as the guard that keeps that
-  honest (it compares no function bodies, policy text or plain indexes; the probe's body checks are 161.3/027 bodies
-  or rules 126.9's bodies also meet). `test_probe_data_ownership.cjs` now checks the header names that suite (29).
-- t6-r1-2 also: privacy.html section 7 matches t4's keep-lists ("or content that was sent to you", 133; one line for
-  an administrator's own work), dated 19 November 2026; `PRIVACY_SAYS` in the erasure suite pins it (a copy with the
-  old lines failed exactly those 8 checks).
-- Earlier (CLAUDE.md "An athlete's data stays theirs"): t6-r1-1 coverage suite + 115/133/155/144/158.5/160.2 carried;
-  t6 probe, live tool, 126.5-.15 carried; t4 erasure + 168; t3 self-promotion + 167; t2 isolation; t1 `tests/_pg.cjs`.
+- Security review (`git diff -C -C fc303bb..HEAD`): no critical or high finding. Checked: Settings delete (React
+  text only, `deletingRef`, bearer token so no CSRF); 167 (every `insert into profiles` is in the definer
+  `handle_new_user()`; app and api/ never insert/delete profiles as a client); 168 (definer, `search_path`, service
+  only); the schema file's added grants (id-taking definer functions check `auth.uid()`/`is_admin()`); the probe
+  (one SELECT; prints only `is_parent_of()`'s body and policy text, so no function-held secret); the preview (127.0.0.1,
+  traversal-guarded, env overwritten, every non-stand-in fetch refused); PGlite 0.5.16 exact, dev-only, integrity;
+  `npm audit` 0. Fixed: `tools/check-live-isolation.cjs` left a promoted throwaway account promoted; it now sets the
+  column back at once and still FAILs (test: `promote:` restores, new `stuck:` tells the owner; 97/97; the test
+  failed against the old tool).
+- Earlier (details: CLAUDE.md "Database rules run in tests" and "An athlete's data stays theirs"): t6 column check
+  (127's `ops_heartbeat` carried); t6-r1-2 probe promise + privacy.html section 7 (`PRIVACY_SAYS`); t6-r1-1 coverage
+  suite + 115/133/155/144/158.5/160.2 carried; t6 probe, live tool, 126.5-.15; t4 erasure + 168; t3 self-promotion +
+  167; t2 isolation; t1 `tests/_pg.cjs`.
 - t5 recorded run 2026-11-18 (`tools/run-onboarding-chrome.cjs --no-sandbox`, 390/1280 x dark/light, three times, the
   same each time): `billing=active` kept the confirmation (409 text, role=alert, 12/12 rows); `fail=delete` showed
   the retry line, then Auth, 0 rows; `deleteaccount` Auth > Auth, 0 rows of the user, 5 of the other, session cleared.
 
 ## Current Work
-Job 250 build steps done (t1-t6). Next: security review, regression, final verification.
+Job 250 build steps and security review done. Next: regression, final verification.
 
 ## Remaining Tasks
 - OWNER (OWNER-RUNBOOK.md section 9, after the merge): the probe (only the 167/168 rows should FAIL; any other FAIL =
@@ -60,13 +57,18 @@ Job 250 build steps done (t1-t6). Next: security review, regression, final verif
 2026-11-19 (t6), by name via `$AVA_RUN`: probe_data_ownership 29/29 (live state: 2 FAIL of 199, exactly 167 and 168),
 check_live_isolation 81/81, schema_file_covers 21/21, schema_in_postgres 42/42, migration_hygiene 22/22,
 health_alert 31/31. t6-r1-2: account_erasure_in_postgres 52, legal_consistency 69, legal_pages_visible 6. t6-r1-1:
-action_mirror 57, no_self_promotion 349, rls_athlete_isolation 639. The full suite: AVA's regression step.
+action_mirror 57, no_self_promotion 349, rls_athlete_isolation 639. Security review: check_live_isolation 97/97,
+`npm audit` 0 vulnerabilities. The full suite: AVA's regression step.
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
   owner not enrolled. Signup has NO bot protection. Preview `&today=` fixes Date.now (no FAILED on a stall).
   `api/delete-account.js`'s `logError` puts the athlete's id in `error_log.detail`; on a failed delete that row
-  outlives the account (privacy.html says so; left for the security review).
+  outlives the account. Security review: low, kept (privacy.html section 7 says so, only admins read error_log, and
+  the id names the storage folder a failed file removal leaves to be cleaned by hand).
+- Informational (security review): 108's `reserve_trial_question`/`release_trial_question` are still EXECUTE for
+  authenticated, so an athlete can lower their own `scout_trial_used`; nothing in api/, the app or
+  `reserve_scout_question` reads that counter today. Revoke both from authenticated before any trial gate returns.
 - UNVERIFIED: the probe and check-live-isolation.cjs on live (no credentials here), so the stand-in's base policies,
   FKs and pre-004 is_parent_of() stay ASSUMED; migrations 167, 168 on live; the real Supabase Auth/Storage behind
   /api/delete-account; PostgREST, pg_net; live Anthropic; a real phone; Safari, Firefox, Google Chrome; a screen

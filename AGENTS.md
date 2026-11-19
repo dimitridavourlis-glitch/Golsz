@@ -147,7 +147,8 @@ node tests/test_<name>.cjs     # one suite
   stand-in. `tools/check-live-isolation.cjs`
   (only 200-with-no-row or 401/403 is a PASS; any other answer FAILs as inconclusive): two throwaway athletes from
   `GOLSZ_ISOLATION_{A,B}_{EMAIL,PASSWORD}` (values never printed), A reads/patches B's pathway_plan, scout_history,
-  profiles and self-patches plan/is_admin via PostgREST; `--dry-run` uses a local stub (suite
+  profiles and self-patches plan/is_admin via PostgREST (a promotion that gets through FAILs and is set back at
+  once; only if that fails is the owner told to reset A); `--dry-run` uses a local stub (suite
   `test_check_live_isolation.cjs`). Order: OWNER-RUNBOOK.md section 9. CLAUDE.md § An athlete's data stays theirs.
 - Full detail: CLAUDE.md § What this is; § Commands; § Architecture > `supabase-schema.sql`.
 

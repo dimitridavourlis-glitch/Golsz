@@ -122,6 +122,7 @@ c. **Run the live check.** Make two throwaway athlete accounts on golsz.com (not
    Every line should read PASS. It only touches those two accounts and signs both out at the end. A FAIL saying
    "inconclusive" means Supabase did not really answer that attempt (an outage, a rate limit): it proves nothing
    either way, so run the tool again later; only a full run of PASS lines counts. A FAIL saying
-   "A WAS PROMOTED" means the first account got a plan or admin it should not have: reset it with
-   `update profiles set plan = 'free', is_admin = false where id = '<id of account A>';` and tell the next session.
+   "A WAS PROMOTED" means the first account got a plan or admin it should not have, which is a real hole: tell the
+   next session. The tool sets it back by itself and says so; only if the line says it could not, reset it with
+   `update profiles set plan = 'free', is_admin = false where id = '<id of account A>';`.
    Delete both accounts from Settings afterwards.

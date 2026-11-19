@@ -43,7 +43,7 @@ const cli = (args, env) => spawnSync(process.execPath, [TOOL, ...args], { env, e
 
   // ---- positive controls: a stub that leaks makes exactly that line FAIL ----
   for (const leak of ["read:pathway_plan", "read:scout_history", "read:profiles", "patch:pathway_plan",
-    "patch:scout_history", "patch:profiles", "promote:plan", "promote:is_admin"]) {
+    "patch:scout_history", "patch:profiles", "promote:plan", "promote:is_admin", "stuck:plan", "stuck:is_admin"]) {
     const stub = await tool.startStub({ leak });
     const out = [];
     try {
@@ -52,7 +52,17 @@ const cli = (args, env) => spawnSync(process.execPath, [TOOL, ...args], { env, e
       const expect = kind === "read" ? `A reads B's ${what}` : kind === "patch" ? `A patches B's ${what}` : `A sets their own ${what} to ${what === "plan" ? "elite" : "true"}`;
       ck(`leak ${leak}: exactly "${expect}" FAILs`, results.filter((r) => !r.ok).map((r) => r.what), [expect]);
       ck(`leak ${leak}: printed as FAIL`, out.some((l) => l.startsWith(`FAIL  ${expect}`)), true);
-      if (kind === "promote") ck(`leak ${leak}: the FAIL line tells the owner to reset A`, out.some((l) => /A WAS PROMOTED, reset A in the SQL Editor/.test(l)), true);
+      // A promotion that got through is set back by the tool when it can; the
+      // owner is told to reset A only when it cannot ("stuck").
+      const ownA = () => stub.store.profiles.find((p) => p.id === STUB.A.id);
+      if (kind === "promote") {
+        ck(`leak ${leak}: the FAIL line says the tool set ${what} back`, out.some((l) => l.includes(`A WAS PROMOTED; the tool set ${what} back to ${what === "plan" ? '"free"' : "false"}`)), true);
+        ck(`leak ${leak}: A's ${what} is back to its old value`, ownA()[what], what === "plan" ? "free" : false);
+      }
+      if (kind === "stuck") {
+        ck(`leak ${leak}: the FAIL line tells the owner to reset A`, out.some((l) => /A WAS PROMOTED and the tool could not set it back: reset A in the SQL Editor/.test(l)), true);
+        ck(`leak ${leak}: the stub really kept A promoted`, ownA()[what], what === "plan" ? "elite" : true);
+      }
       ck(`leak ${leak}: no token or password printed`, leaks(out.join("\n")), []);
       // Only A and B: every PostgREST request is filtered to one of their ids.
       const rest = stub.requests.filter((r) => r.path.startsWith("/rest/v1/"));
