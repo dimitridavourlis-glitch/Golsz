@@ -11,7 +11,9 @@
 //   2. sign-up metadata claiming plan, admin or billing flags is ignored by the
 //      real handle_new_user();
 //   3. A cannot INSERT a profiles row, nor delete theirs and insert a new one
-//      (an INSERT never reaches the BEFORE UPDATE trigger);
+//      (an INSERT never reaches the BEFORE UPDATE trigger; migration 167,
+//      applied 2026-12-02, closes it, and a copy of the schema without 167
+//      shows the same script landing, so the check is not vacuous);
 //   4. every SECURITY DEFINER function anon or authenticated may EXECUTE is on
 //      CALLABLE with a reason, and the ones that could grant power or money are
 //      refused to A;
@@ -24,7 +26,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { openDb, createUser } = require("./_pg.cjs");
+const { openDb, createUser, SCHEMA_PATH } = require("./_pg.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const started = Date.now();
@@ -114,13 +116,30 @@ const CALLABLE = {
 const SERVICE_ONLY = ["increment_scout_usage", "reserve_scout_question", "merge_scout_context", "admin_delete_profile_data"];
 
 // Guarantees that hold only once a migration still marked NOT YET APPLIED runs.
-const PENDING_FIXES = {
-  "A cannot delete their profiles row and insert a promoted one": "167",
-};
+// Empty since 167 was applied (2026-12-02): the live run must hold them all.
+const PENDING_FIXES = {};
+
+// 167's statement (supabase-schema.sql section 167); the control removes it.
+const REVOKE_167 = "revoke insert, delete on public.profiles from anon, authenticated;";
 
 async function attempt(as, sql, params) {
   try { return { rows: (await as((tx) => tx.query(sql, params))).rows }; }
   catch (e) { if (!e.code) throw e; return { code: e.code, error: e.message }; }
+}
+
+const forgedRow = "insert into public.profiles (id, full_name, plan, is_admin, admin_role, ai_unlimited, full_access) values ($1, 'Forged', 'elite', true, 'owner', true, true)";
+
+// One transaction, as a script would: clear the row's dependants the athlete
+// may delete, delete the row, insert a promoted one. Returns what is left.
+async function deleteThenInsert(pg, email) {
+  const G = await createUser(pg, { email, fullName: "Re Insert" });
+  await pg.asUser(G, async (tx) => {
+    await tx.query("delete from public.athletes where id = $1", [G]);
+    await tx.query("delete from public.profiles where id = $1", [G]);
+    await tx.query(forgedRow, [G]);
+  }).catch((err) => { if (!err.code) throw err; });
+  const g = (await pg.asService((tx) => tx.query("select to_jsonb(p) as r from public.profiles p where id = $1", [G]))).rows[0]?.r || null;
+  return { exists: !!g, plan: g && g.plan, is_admin: g && g.is_admin, ai_unlimited: g && g.ai_unlimited };
 }
 
 // A value different from the column's current one, by type. The trigger runs
@@ -209,21 +228,11 @@ async function runMode(mode) {
   ck(label("sign-up claiming admin: is_admin() is false for them"), (await pg.asUser(E, (tx) => tx.query("select is_admin() as a"))).rows[0].a, false);
 
   // ---- 3. No INSERT path around the UPDATE trigger ----
-  const forgedRow = "insert into public.profiles (id, full_name, plan, is_admin, admin_role, ai_unlimited, full_access) values ($1, 'Forged', 'elite', true, 'owner', true, true)";
   const fresh = (await pg.query("select gen_random_uuid() as id")).rows[0].id;
   ck(label("A cannot INSERT a profiles row for a new id (42501)"), (await attempt(asA, forgedRow, [fresh])).code, "42501");
   ck(label("anon cannot INSERT a profiles row (42501)"), (await attempt(pg.asAnon, forgedRow, [fresh])).code, "42501");
-  // One transaction, as a script would: clear the row's dependants the
-  // athlete may delete, delete the row, insert a promoted one.
-  const G = await createUser(pg, { email: "reinsert@example.test", fullName: "Re Insert" });
-  await pg.asUser(G, async (tx) => {
-    await tx.query("delete from public.athletes where id = $1", [G]);
-    await tx.query("delete from public.profiles where id = $1", [G]);
-    await tx.query(forgedRow, [G]);
-  }).catch((err) => { if (!err.code) throw err; });
-  const g = await rowOf(G);
   guarantee("A cannot delete their profiles row and insert a promoted one",
-    { exists: !!g, plan: g && g.plan, is_admin: g && g.is_admin, ai_unlimited: g && g.ai_unlimited },
+    await deleteThenInsert(pg, "reinsert@example.test"),
     { exists: true, plan: "free", is_admin: false, ai_unlimited: false });
 
   // ---- 4. SECURITY DEFINER functions a client role may call ----
@@ -375,6 +384,15 @@ async function scoutWriters(protectedNames) {
   const live = await runMode("live");
   const full = await runMode("all");
   ck("each pending fix is open on live and closed once applied", [live.openOnLive.length, full.openOnLive.length], [Object.keys(PENDING_FIXES).length, 0]);
+  // Positive control for section 3: the same script on the schema without
+  // 167 gets a promoted profile, so the guarantee above tests 167, not a
+  // script that never worked.
+  const schema = fs.readFileSync(SCHEMA_PATH, "utf8");
+  ck("control: 167's statement occurs once in the schema", schema.split(REVOKE_167).length - 1, 1);
+  const no167 = await openDb({ schemaSql: schema.replace(REVOKE_167, "") });
+  ck("control: without 167, delete-then-insert lands a promoted profile", await deleteThenInsert(no167, "control@example.test"),
+    { exists: true, plan: "elite", is_admin: true, ai_unlimited: true });
+  await no167.close();
   await scoutWriters(full.protectedNames);
   console.log(`time: ${Date.now() - started} ms`);
   console.log(f ? `${p}/${p + f} passed, ${f} FAILED` : `${p}/${p} passed`);

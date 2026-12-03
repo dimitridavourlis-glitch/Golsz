@@ -31,10 +31,12 @@ const path = require("path");
 const { openDb, createUser, splitStatements, migrationSections, SCHEMA_PATH } = require("./_pg.cjs");
 
 const ROOT = path.join(__dirname, "..");
-// Pending: the migrations supabase-schema.sql heads NOT YET APPLIED (162, 165,
-// 167 and 168 on 2026-11-18), so applying one and updating its header is all
-// it takes for this suite to start requiring it. 166 has neither file nor
-// section; it was withdrawn and must never run.
+// Pending: the migrations supabase-schema.sql heads NOT YET APPLIED (162, 165
+// and 168 on 2026-12-03), so applying one and updating its header is all it
+// takes for this suite to start requiring it. 167 (applied 2026-12-02) is
+// read like any applied file; its table-level revoke is none of the kinds
+// below, and test_schema_in_postgres checks it in the live state. 166 has
+// neither file nor section; it was withdrawn and must never run.
 const PENDING = new Set(migrationSections(fs.readFileSync(SCHEMA_PATH, "utf8"))
   .filter((s) => /NOT YET APPLIED/.test(s.title)).map((s) => s.id.split(".")[0]));
 const WITHDRAWN = new Set(["166"]);

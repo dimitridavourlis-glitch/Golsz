@@ -16,9 +16,10 @@
 --
 -- HOW TO RUN. Paste the whole file into the Supabase SQL Editor and run it.
 -- It returns one row per check: area, check_name, status (PASS or FAIL) and
--- the evidence. Until migrations 167 and 168 have run, their two rows
--- ('167 applied ...' and '168 applied ...') are the ONLY expected FAILs;
--- once both have run, every row should read PASS. What a FAIL means, by area:
+-- the evidence. Migration 167 was applied on 2026-12-02, so its row
+-- ('167 applied ...') should read PASS. Until migration 168 has run, its
+-- row ('168 applied ...') is the ONLY expected FAIL; once it has run, every
+-- row should read PASS. What a FAIL means, by area:
 --   rls          a table holding people's rows has row level security off
 --                (or is not on live): anyone with the public key could read it.
 --   base policy  the live policy differs from what the test stand-in
@@ -32,16 +33,16 @@
 --   definer      a SECURITY DEFINER function (it bypasses RLS) is callable by
 --                anon or authenticated without having been reviewed, or a
 --                service-only one is callable by them.
---   migration    167 or 168 has not been run yet (run them in that order;
---                each header has its checks and rollback). 166 was withdrawn
---                and must never run: its row PASSes while it has not.
+--   migration    168 has not been run yet, or 167 was undone (run that
+--                file; each header has its checks and rollback). 166 was
+--                withdrawn and must never run: its row PASSes while it has not.
 --
 -- The lists below are checked against the suites by
 -- tests/test_probe_data_ownership.cjs, which also runs this file in the
--- test database (all PASS with every migration, and in the live state
--- FAILs exactly the two rows of migrations 167 and 168).
+-- test database (all PASS with every migration, and in the live state, 167
+-- applied, FAILs exactly the row of migration 168).
 --
--- WHY ONLY 167 AND 168. The expected values are the test database's, which
+-- WHY ONLY 168. The expected values are the test database's, which
 -- is built from supabase-schema.sql, so they are production's only as far as
 -- that file carries the applied migrations. The guard that keeps the promise
 -- honest is tests/test_schema_file_covers_migrations.cjs: on every change
@@ -57,7 +58,7 @@
 -- its other body checks are rules that the uncarried 126.9 bodies also meet
 -- (is_parent_of() needs an approved link, admin functions check is_admin).
 -- So a FAIL on live
--- other than 167/168 means the repo's record differs from production: first
+-- other than 168's means the repo's record differs from production: first
 -- grep supabase-migration-*.sql for the table, policy, key or function; if a
 -- migration made it what live prints, carry that SQL verbatim into
 -- supabase-schema.sql and rerun the suites. Only the stand-in's own base

@@ -65,13 +65,13 @@ function writes(sql) {
 }
 const statements = splitStatements(PROBE);
 ck("the probe is one statement", statements.length, 1);
-// The header promises the owner that only the 167 and 168 rows FAIL on live.
-// That holds only while the schema file carries the applied migrations, so
-// it names the suite that fails when it does not.
+// The header promises the owner that only the 168 row FAILs on live (167 was
+// applied on 2026-12-02). That holds only while the schema file carries the
+// applied migrations, so it names the suite that fails when it does not.
 const HEADER = PROBE.slice(0, PROBE.search(/^with\b/m));
 const GUARD = "tests/test_schema_file_covers_migrations.cjs";
-ck("the header names the suite that keeps its 'only 167 and 168 FAIL' promise",
-  [HEADER.includes(GUARD), fs.existsSync(path.join(ROOT, GUARD)), /ONLY expected FAILs/.test(HEADER)], [true, true, true]);
+ck("the header names the suite that keeps its 'only 168 FAILs' promise",
+  [HEADER.includes(GUARD), fs.existsSync(path.join(ROOT, GUARD)), /ONLY expected FAIL\b/.test(HEADER), /167 was applied on 2026-12-02/.test(HEADER)], [true, true, true, true]);
 ck("it is a WITH ... SELECT", /^with\b/.test(code(statements[0].text).trim().toLowerCase()) && /\bselect\b[\s\S]*\bfrom checks\b[\s\S]*;\s*$/i.test(statements[0].text), true);
 ck("it holds no write, DDL, GRANT or set_config outside comments and literals", writes(PROBE), []);
 for (const [what, mutant, word] of [
@@ -149,8 +149,8 @@ const migrationRows = (rows, nums) => rows.filter((r) => r.area === "migration" 
     join pg_class rc on rc.oid = k.confrelid join pg_namespace rn on rn.oid = rc.relnamespace
     where k.contype = 'f' and cl.relnamespace = 'public'::regnamespace and k.confrelid in ('public.profiles'::regclass, 'auth.users'::regclass)`)).rows.map((r) => r.fk);
   ck("the probe's foreign keys are the test database's", sorted(valuesOf("fk_expected").map((r) => `${r[0]}.${r[1]} -> ${r[2]}`)), sorted(fks));
-  ck("the probe names the pending migrations' rows (167, 168) and 166", ["166", ...PENDING_MIGRATIONS].map((n) => new RegExp(`'${n} `).test(PROBE)), [true, true, true]);
-  ck("the suites list exactly migrations 167 and 168 as pending", PENDING_MIGRATIONS, ["167", "168"]);
+  ck("the probe has a row for 166, 167 and 168", ["166", "167", "168"].map((n) => new RegExp(`'${n} `).test(PROBE)), [true, true, true]);
+  ck("the suites list exactly migration 168 as pending (167 applied 2026-12-02)", PENDING_MIGRATIONS, ["168"]);
 
   const full = await runProbe(pg);
   ck("full: every row is PASS", failing(full), []);
@@ -198,8 +198,9 @@ const migrationRows = (rows, nums) => rows.filter((r) => r.area === "migration" 
   const liveRows = await runProbe(live);
   ck("live: the FAIL rows are exactly the pending migrations' rows", failing(liveRows).map((l) => l.split(" | ")[0]),
     migrationRows(liveRows, PENDING_MIGRATIONS).map((r) => `${r.area}: ${r.check_name}`));
-  ck("live: both pending migrations have a row", migrationRows(liveRows, PENDING_MIGRATIONS).length, PENDING_MIGRATIONS.length);
+  ck("live: each pending migration has a row", migrationRows(liveRows, PENDING_MIGRATIONS).length, PENDING_MIGRATIONS.length);
   ck("live: each FAIL says which file to run", migrationRows(liveRows, PENDING_MIGRATIONS).map((r) => /-> run supabase-migration-16[78]-/.test(r.evidence)), PENDING_MIGRATIONS.map(() => true));
+  ck("live: the 167 row PASSes (applied 2026-12-02)", migrationRows(liveRows, ["167"]).map((r) => r.status), ["PASS"]);
   console.log(`live state: ${failing(liveRows).length} FAIL of ${liveRows.length}: ${failing(liveRows).map((l) => l.split(" | ")[0]).join("; ")}`);
   await live.applyPending();
   ck("live, then applyPending(): every row is PASS", failing(await runProbe(live)), []);

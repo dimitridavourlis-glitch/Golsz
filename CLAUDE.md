@@ -1656,9 +1656,10 @@ project, not a from-scratch bootstrap script. The real tables:
   `pg.asService(fn)` run `fn` in one transaction with `SET LOCAL ROLE` and the claims, as PostgREST does;
   `pg.query()` alone is the superuser with no token (`auth.role()` is null, like the SQL Editor);
   `createUser(pg, {...})` inserts into `auth.users` so the schema's `handle_new_user()` makes the profile.
-  `openDb({ upTo: "live" })` stops before the first section marked NOT YET APPLIED that holds SQL (165 today;
-  162 has none in this file) and `pg.applyPending()` then applies it, so a test can state what holds on the live
-  database today and after the pending migrations. Boot plus load takes about 5 s.
+  `openDb({ upTo: "live" })` holds back the statements of every section marked NOT YET APPLIED that holds SQL, and
+  only those (165 and 168 today; 162 has none in this file; 167, applied 2026-12-02, sits between them and is
+  applied), and `pg.applyPending()` then applies them, so a test can state what holds on the live database today
+  and after the pending migrations. Boot plus load takes about 5 s.
 - **Skips.** A statement that fails must be on `SKIPPED` in `tests/_pg.cjs` with its reason; any other failure
   throws with the file line and migration number. Today the list is one entry: `create extension pg_net` (PGlite
   has none; the stand-in's no-op replaces it). An entry that stops failing is reported as stale.
@@ -1681,7 +1682,7 @@ project, not a from-scratch bootstrap script. The real tables:
   the athlete side; it was withdrawn before merge. Before writing a fix for a gap found here, check the migration
   files: the schema file can be behind production.)
 - **The schema file keeps up with the applied migrations: `tests/test_schema_file_covers_migrations.cjs` (job 250
-  t6-r1-1).** Reads every applied `supabase-migration-*.sql` in order (never 162, 165, 167, 168; 166 is withdrawn;
+  t6-r1-1).** Reads every applied `supabase-migration-*.sql` in order (never 162, 165, 168; 166 is withdrawn;
   never a file whose header says `*** DO NOT APPLY`, which is 151 alone: it drops the index below and would break the
   sync with 42P10, see `test_migration_hygiene.cjs`), works out what each leaves behind, and checks the test database
   (full mode) has it: (a) every function created
@@ -1705,8 +1706,8 @@ project, not a from-scratch bootstrap script. The real tables:
   (t6, 2026-11-19). Two entries in `SUPERSEDED` are a gap, not a later migration: 130 revoked
   `ensure_message_request`/`respond_to_message_request` from authenticated, but PUBLIC still holds EXECUTE in the
   test database until 126.16's ACL loop is carried. When a migration is applied, this suite is what fails until the
-  schema file carries it, which makes it the guard behind the live probe's promise that only the 167 and 168 rows
-  FAIL on live (next section).
+  schema file carries it, which makes it the guard behind the live probe's promise that only the 168 row FAILs on
+  live (next section).
 - **One athlete can't reach another's records: `tests/test_rls_athlete_isolation.cjs` (job 250 t2).** Runs in both
   modes (live, then all). Signed in as A and as anon: SELECT, UPDATE (reassign B's row), DELETE and a forged-id
   INSERT against B's rows in twelve named tables (profiles, athletes, pathway_plan, scout_history, ...), each refused
@@ -1741,11 +1742,13 @@ project, not a from-scratch bootstrap script. The real tables:
   service-role key, which the trigger exempts, so `PROFILE_FIELD_MAP` is the only filter there.
   **Found:** the schema file ran 058's deny-list trigger and a pre-116 `handle_new_user()` (a sign-up claiming
   plan elite got Elite in the test database); 158.2, 126.3b and 161.1-161.3 are now carried verbatim, and the
-  stand-in's `auth.users` gained `raw_app_meta_data` (158.2 reads it). **Real gap, fixed by migration 167 (NOT YET
-  APPLIED):** the trigger guards UPDATE only, and `profiles_self` (ASSUMED: every command) plus Supabase's default
-  grants let A delete their athletes and profiles rows and insert a profile with plan elite and is_admin true in
-  one transaction. 167 revokes INSERT and DELETE on profiles from anon and authenticated (nothing legitimate uses
-  them); the live run prints it under "open on live" until it runs.
+  stand-in's `auth.users` gained `raw_app_meta_data` (158.2 reads it). **Real gap, closed by migration 167
+  (APPLIED 2026-12-02, by AVA with the owner's approval #123, before job 250 was merged; its post-run check read
+  all four privileges false):** the trigger guards UPDATE only, and `profiles_self` (ASSUMED: every command) plus
+  Supabase's default grants let A delete their athletes and profiles rows and insert a profile with plan elite and
+  is_admin true in one transaction. 167 revokes INSERT and DELETE on profiles from anon and authenticated (nothing
+  legitimate uses them). Both runs now hold it (`PENDING_FIXES` is empty), and a control on a copy of the schema
+  without 167's statement shows the same script landing a promoted profile, so the check is not vacuous.
 - **Delete my account from Settings, in a browser (job 250 t5).** `tools/preview-onboarding.cjs` answers
   `/api/delete-account` with the REAL handler (with `api/_erasure.js`), its Supabase calls answered by the preview's
   store: auth user lookup (403 `user_not_found` once deleted), billing read, parent_links, storage list/delete, the
@@ -1825,10 +1828,10 @@ and their data goes. Each is proven in the test database, and two tools carry th
   the trigger, every SECURITY DEFINER function a client may call, the moderator rule, api/scout.js's writers),
   `test_account_erasure_in_postgres.cjs` (nothing of a deleted account outside a reasoned keep-list, B untouched).
   In a browser: Settings' delete (`drive=deleteaccount`, recorded 2026-11-18, AI_HANDOFF.md).
-- **Two gaps found, fixed by migrations NOT YET APPLIED (2026-11-18):** 167 (no INSERT/DELETE on profiles for
-  anon/authenticated: delete-then-insert of a promoted profile) and 168 (account deletion also deletes the
-  athlete's private events). Run 167, then 168 (OWNER-RUNBOOK.md section 9). **166 was withdrawn and must never
-  run** (it would have reopened the athlete side of a pending parent link).
+- **Two gaps found (2026-11-18):** 167 (no INSERT/DELETE on profiles for anon/authenticated: delete-then-insert of
+  a promoted profile), APPLIED on live 2026-12-02 before the merge; and 168 (account deletion also deletes the
+  athlete's private events), NOT YET APPLIED: the owner runs it (OWNER-RUNBOOK.md section 9). **166 was withdrawn
+  and must never run** (it would have reopened the athlete side of a pending parent link).
 - **The live probe: `supabase-probe-data-ownership.sql`.** One read-only SELECT over the catalogs, pasted into the
   SQL Editor; one row per check (area, check_name, PASS/FAIL, evidence), 199 rows in the test database. Areas:
   `rls` (each of t2's 41 relations, plus any other owned table live has), `base policy` (each policy the stand-in
@@ -1841,21 +1844,21 @@ and their data goes. Each is proven in the test database, and two tools carry th
   `tests/test_probe_data_ownership.cjs`: one statement, no write/DDL/GRANT/set_config outside comments and literals
   (the scanner catches each in a mutant), run inside a READ ONLY transaction; its lists equal t2's `catalog()`, t3's
   `SELF_EDITABLE`/`CALLABLE`/`SERVICE_ONLY` (lifted from those suites) and the test database's foreign keys; all
-  PASS with every migration; in the live state it FAILs exactly the 167 and 168 rows (the union of the three suites'
-  `PENDING_FIXES`) and all PASS after `applyPending()`; eight deliberate breakages (RLS off, trigger off, a granted
+  PASS with every migration; in the live state (167 applied) it FAILs exactly the 168 row (the union of the three
+  suites' `PENDING_FIXES`), the 167 row PASSes, and all PASS after `applyPending()`; eight deliberate breakages (RLS off, trigger off, a granted
   service-only function, an open policy, a changed base policy, INSERT granted, a changed ON DELETE, a withdrawn-166
   policy) FAIL exactly their rows. Its expected values are the test database's, so they are production's only as far
   as supabase-schema.sql records production: the first version promised the owner "only 167/168 FAIL" while the file
-  lacked most of the applied 126, which would have failed eight more rows on live (now carried, above). **The 167 and
-  168 rows are the only expected FAILs on live**, and `tests/test_schema_file_covers_migrations.cjs` (previous
+  lacked most of the applied 126, which would have failed eight more rows on live (now carried, above). **The 168
+  row is the only expected FAIL on live** (167 ran on 2026-12-02), and `tests/test_schema_file_covers_migrations.cjs` (previous
   section) is the guard that keeps that honest: it fails whenever an applied migration leaves a function, a person
   foreign key, a policy, a unique index or a column the schema file lacks. It compares no function bodies, policy text
   or plain indexes. The bodies the probe compares with the test database's, `protect_profile_columns()` and
   `admin_delete_profile_data()`, are carried from the last applied migration that changed them (161.3 and 027); its
   other body checks are rules that the uncarried 126.9 bodies also meet (`is_parent_of()` needs an approved link,
   admin functions check `is_admin`). The probe's header says the same, and
-  `test_probe_data_ownership.cjs` checks the header names that suite. **A FAIL on live other than 167/168 means the
-  repo's record differs from production.** First grep the migration files
+  `test_probe_data_ownership.cjs` checks the header names that suite. **A FAIL on live other than 168's means the
+  repo's record differs from production** (a FAILing 167 row means 167 was undone). First grep the migration files
   (`supabase-migration-*.sql`) for the table, policy, key or function: if a migration made it what live prints (as
   126.11 and 126.12 did), carry that migration's SQL verbatim into `supabase-schema.sql` and rerun the suites. Only
   what the stand-in itself creates (the seven base tables' columns, keys and base policies, the pre-004
@@ -1885,7 +1888,8 @@ and their data goes. Each is proven in the test database, and two tools carry th
   network; nothing printed holds a stub token or password.
 - **UNVERIFIED until the owner runs them:** the probe and the live tool against production (neither has been run
   on live; this sandbox has no credentials and reaches no Supabase host), so the stand-in's base policies, base
-  foreign keys and the pre-004 `is_parent_of()` are still ASSUMED; migrations 167 and 168 on live; PostgREST,
+  foreign keys and the pre-004 `is_parent_of()` are still ASSUMED; migration 168 on live (167's effect on live is
+  known only from its post-run check, which AVA ran on 2026-12-02, not from the probe); PostgREST,
   Supabase Auth and Storage behaviour (the tool exercises PostgREST and Auth only once it runs live); the Admin
   API's removal of sessions and identities on delete.
 
@@ -1916,12 +1920,13 @@ you add another place that surfaces a Message button, it doesn't need any follow
   is deleted. `tests/test_account_erasure_in_postgres.cjs` prints it on its live run ("leftovers on live:
   events.created_by ... fixed by migration 168"). Run 168 in the SQL Editor once job 250 is on `main`; its header has
   the pre/post checks, the rollback, and the separate (owner's) one-line cleanup for private events already orphaned.
-- **Migration 167 (no INSERT or DELETE on profiles from anon/authenticated, AVA job 250 t3) is NOT YET APPLIED
-  (2026-11-18).** Closes delete-then-insert of a promoted profile (see "No one can give themselves a paid plan or
-  admin rights"). Run it in the SQL Editor FIRST and as soon as possible, before the probe if need be (security
-  review, 2026-11-19: this public repo spells out the path it closes, and 167 needs nothing else from job 250); its
-  header has the pre/post checks and the rollback. Nothing in the app or api/ inserts or deletes profiles rows as a
-  client role: every `insert into profiles` is in the SECURITY DEFINER `handle_new_user()`.
+- **Migration 167 (no INSERT or DELETE on profiles from anon/authenticated, AVA job 250 t3) is APPLIED
+  (2026-12-02), before job 250 was merged.** AVA ran it in the SQL Editor with the owner's approval (#123); its
+  post-run check read all four privileges false. It closes delete-then-insert of a promoted profile (see "No one can
+  give themselves a paid plan or admin rights"); it was applied before the merge because this public repo spells
+  out that path (security review, 2026-11-19 and 2026-12-03). Nothing in the app or api/ inserts or deletes profiles
+  rows as a client role: every `insert into profiles` is in the SECURITY DEFINER `handle_new_user()`. Its header has
+  the rollback, which reopens the path.
 - **Migration 165 (outreach_targets caps + `updated_at` trigger, AVA job 184) is NOT YET APPLIED (2026-11-06).**
   Additive, and the app does not depend on it; run it in the SQL Editor once job 184 is on `main` (its header has
   the pre/post checks and the rollback). See "Target clubs/coaches and outreach drafts".

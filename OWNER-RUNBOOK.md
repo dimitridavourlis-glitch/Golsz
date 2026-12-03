@@ -94,18 +94,17 @@ New admins are moderators. To create an owner from the SQL Editor:
 ## 9. Prove an athlete's data stays theirs on the live database (AVA job 250)
 
 The rules were proven in a test copy of the database. These three steps check that production behaves the same,
-and close the two gaps the tests found. Do them in this order, after job 250 is on `main`, with one exception:
-**apply 167 first, as soon as you read this** (`supabase-migration-167-no-self-promotion.sql`, with the checks in
-its header). This repository is public, and 167's header and `tests/test_no_self_promotion.cjs` spell out the path
-it closes: a signed-in athlete deletes their own profile row and inserts a new one with a paid plan and admin rights.
-Whether production is open to it depends on a rule the repo has never read from production (the probe prints it),
-and 167 is safe either way: it removes two permissions that nothing in the app or api/ uses, and it needs nothing
-else from job 250. If you ran 167 first, step a expects one FAIL only, the `168 applied ...` row.
+and close the last gap the tests found. Do them in this order, after job 250 is on `main`.
+
+The first gap is already closed: **migration 167 was applied on 2026-12-02, before job 250 was merged** (run by AVA
+with your approval, #123; its post-run check read all four privileges false, as its header says). It took INSERT and
+DELETE on profiles away from client roles, which nothing in the app or api/ uses. Do not run it again (it is
+harmless if you do).
 
 a. **Run the probe.** Paste all of `supabase-probe-data-ownership.sql` into the SQL Editor and run it. It only
-   reads. It returns one row per check with PASS or FAIL and the evidence. Expected today: exactly two FAILs,
-   the rows `167 applied ...` and `168 applied ...`; those two are the only expected FAILs. That expectation is the
-   test copy's, and the test copy matches production only as far as the repo records it. The repo's own check,
+   reads. It returns one row per check with PASS or FAIL and the evidence. Expected today: exactly one FAIL, the
+   row `168 applied ...`; that is the only expected FAIL (the `167 applied ...` row reads PASS). That expectation is
+   the test copy's, and the test copy matches production only as far as the repo records it. The repo's own check,
    `tests/test_schema_file_covers_migrations.cjs`, guards this on every change: it fails whenever an applied
    migration left something (a function the app may call or that bypasses the access rules, a link to a person, an
    access rule on a table of people's data, a unique index, a column) that the repo's record of the database does not
@@ -113,11 +112,11 @@ a. **Run the probe.** Paste all of `supabase-probe-data-ownership.sql` into the 
    It does not compare the inside of functions or rules word for word. So any other FAIL means the live database differs from the repo's
    record, not necessarily a hole: copy that row (check_name and evidence) into the next agent session, which
    finds the migration that explains it or reports it as a real gap. Do not change the database for it yourself.
-   167 and 168 are still safe to apply.
-b. **Apply 167, then 168** in the SQL Editor (`supabase-migration-167-no-self-promotion.sql`, then
-   `supabase-migration-168-complete-erasure.sql`). Each header has a check to run before, a check to run after,
-   and the rollback. **Never run a migration 166:** it was withdrawn (it would have reopened a pending parent
-   link). Then run the probe again: the 167 and 168 rows should now read PASS, and so should
+   168 is still safe to apply. The one exception: if the `167 applied ...` row FAILs, 167 has been undone, so run
+   `supabase-migration-167-no-self-promotion.sql` again at once (it is safe to rerun), then send the row on.
+b. **Apply 168** in the SQL Editor (`supabase-migration-168-complete-erasure.sql`). Its header has a check to run
+   before, a check to run after, and the rollback. **Never run a migration 166:** it was withdrawn (it would have
+   reopened a pending parent link). Then run the probe again: the 168 row should now read PASS, and so should
    `166 (withdrawn) has not run`; every row should read PASS. Any FAIL left is one of the other rows from step a:
    send it on the same way.
 c. **Run the live check.** Make two throwaway athlete accounts on golsz.com (not admins, not linked to each

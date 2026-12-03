@@ -2,7 +2,7 @@
 
 ## 2026-11-19
 
-- Your plan, your Scout chats and your profile are yours alone: we now check, on every change to the app, that one athlete can't read or edit another athlete's records, and that no one can give themselves a paid plan or admin rights by editing their own profile. These checks also found one more way around that last rule; its fix reaches the live site once its database update has been applied.
+- Your plan, your Scout chats and your profile are yours alone: we now check, on every change to the app, that one athlete can't read or edit another athlete's records, and that no one can give themselves a paid plan or admin rights by editing their own profile. These checks also found one more way around that last rule; it has been closed on the live app since 2 December.
 - These rules are tested on a private copy of the database. A read-only check of the live database itself is ready but has not been run yet.
 - The privacy policy's list of what we keep after you delete your account is now complete: it also names moderation records about content sent to you (with the link to you removed) and, for GOLSZ administrators, the record of their own work. A check keeps that list in step with what deleting an account really does.
 - Deleting your account from Settings now tells you exactly what will be removed (your Passport, results, goal and plan, Scout chats, messages, posts and photos), says "Deleting…" while it works, and a quick double tap no longer sends the request twice.

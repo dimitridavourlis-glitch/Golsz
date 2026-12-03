@@ -4,11 +4,12 @@
 // with only the named skips, a statement that breaks fails the load, SET ROLE
 // really applies row level security (RLS never applies to a superuser, so a
 // harness that forgot the role would pass every isolation test), the token
-// claims reach auth.uid()/auth.role()/auth.jwt(), and { upTo: "live" } stops
-// before the pending migration 165. CLAUDE.md, "Database rules run in tests".
+// claims reach auth.uid()/auth.role()/auth.jwt(), and { upTo: "live" } holds
+// back exactly the pending migrations (165 and 168), never the applied 167
+// between them. CLAUDE.md, "Database rules run in tests".
 
 const fs = require("fs");
-const { openDb, createUser, splitStatements, migrationSections, liveCutoff, SKIPPED, SCHEMA_PATH } = require("./_pg.cjs");
+const { openDb, createUser, splitStatements, migrationSections, pendingSections, SKIPPED, SCHEMA_PATH } = require("./_pg.cjs");
 
 const started = Date.now();
 let p = 0, f = 0;
@@ -31,29 +32,39 @@ const one = async (q, sql, params) => (await q.query(sql, params)).rows[0];
   ck("nested block comments are skipped", texts("/* a /* b; */ c; */ select 1;"), ["select 1;"]);
   ck("each statement keeps its first line", splitStatements("-- c\n\nselect 1;\n  select\n 2;").map((s) => s.line), [3, 4]);
 
-  // ---- { upTo: "live" } stops before migration 165 ----
+  // ---- { upTo: "live" } holds back exactly the pending sections ----
   // One instance shows both states: live first, then applyPending() runs the
   // held-back statements through the same loader, which is the full mode.
   const schema = fs.readFileSync(SCHEMA_PATH, "utf8");
   const sts = splitStatements(schema);
-  const cut = liveCutoff(schema);
-  ck("live stops at the first pending section with SQL", cut && cut.id, "165");
   const sections = migrationSections(schema);
-  const dropped = sts.filter((st) => st.offset > cut.offset);
-  const droppedSections = [...new Set(dropped.map((st) => sections.filter((s) => s.offset < st.offset).pop()))];
-  ck("live holds back only sections marked NOT YET APPLIED", droppedSections.every((s) => /NOT YET APPLIED/.test(s.title)), true);
+  const held = pendingSections(schema);
+  ck("live holds back the pending sections that hold SQL", held.map((s) => s.id), ["165", "168"]);
+  ck("each held-back section is marked NOT YET APPLIED", held.every((s) => /NOT YET APPLIED/.test(s.title)), true);
+  ck("167 sits between them and is marked APPLIED", sections.filter((s) => s.id === "167").map((s) => s.title), ["APPLIED 2026-12-02."]);
+  const sectionAt = (st) => sections.filter((s) => s.offset < st.offset).pop();
+  const dropped = sts.filter((st) => held.some((s) => s.offset === (sectionAt(st) || {}).offset));
+  ck("the held-back statements are the pending sections' own (165: 17, 168: 3)", dropped.length, 20);
   const pg = await openDb({ upTo: "live" });
-  ck("openDb reports where live stopped", pg.stoppedAt, "165");
+  ck("openDb reports what live held back", pg.heldBack, ["165", "168"]);
   ck("live applied all but the held-back statements", pg.applied.length + pg.skipped.length, sts.length - dropped.length);
   const has = async (sql) => (await one(pg, sql)).n;
   const NAME_LEN = "select count(*)::int as n from pg_constraint where conname = 'outreach_targets_name_len'";
   const TOUCH = "select count(*)::int as n from pg_trigger where tgname = 'outreach_targets_touch_updated_at'";
+  const PROFILE_INSERT_DELETE = `select (has_table_privilege('authenticated', 'public.profiles', 'insert')
+    or has_table_privilege('authenticated', 'public.profiles', 'delete')
+    or has_table_privilege('anon', 'public.profiles', 'insert')
+    or has_table_privilege('anon', 'public.profiles', 'delete')) as n`;
+  const PRIVATE_EVENTS = "select (pg_get_functiondef('admin_delete_profile_data(uuid)'::regprocedure) like '%visibility = ''private''%') as n";
   ck("live: 165's name cap is absent", await has(NAME_LEN), 0);
   ck("live: 165's updated_at trigger is absent", await has(TOUCH), 0);
+  ck("live: 168's private-events delete is absent", await has(PRIVATE_EVENTS), false);
+  ck("live: 167 is in effect (no client role may INSERT or DELETE profiles)", await has(PROFILE_INSERT_DELETE), false);
   await pg.applyPending();
-  ck("full: nothing held back any more", pg.stoppedAt, null);
+  ck("full: nothing held back any more", pg.heldBack, []);
   ck("full: 165's name cap is present", await has(NAME_LEN), 1);
   ck("full: 165's updated_at trigger is present", await has(TOUCH), 1);
+  ck("full: 168's private-events delete is present", await has(PRIVATE_EVENTS), true);
 
   // ---- The whole schema loads ----
   ck("every statement was applied or skipped", pg.applied.length + pg.skipped.length, pg.statementCount);

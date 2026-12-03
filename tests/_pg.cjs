@@ -14,8 +14,8 @@
 // auth.role() and auth.jwt() read. db.query() outside them is the
 // superuser with no token: auth.role() is null, like the SQL Editor.
 //
-// { upTo: "live" } stops before the first migration section marked
-// NOT YET APPLIED that holds a statement, so a test can say what holds on
+// { upTo: "live" } holds back the statements of every migration section
+// marked NOT YET APPLIED, and only those, so a test can say what holds on
 // the live database today as well as after the pending migrations.
 //
 // What this proves and what it does not: CLAUDE.md, "Database rules run in
@@ -132,15 +132,15 @@ function migrationSections(sql) {
   return sections;
 }
 
-// Where { upTo: "live" } stops: the first section marked NOT YET APPLIED
-// that holds a statement. A pending section with no SQL in this file (162:
-// its statements are in a separate file) has nothing to stop before.
-function liveCutoff(sql, statements = splitStatements(sql)) {
-  for (const s of migrationSections(sql)) {
-    if (!/NOT YET APPLIED/.test(s.title)) continue;
-    if (statements.some((st) => st.offset > s.offset && st.offset < s.end)) return s;
-  }
-  return null;
+// What { upTo: "live" } holds back: each section marked NOT YET APPLIED that
+// holds a statement, wherever it sits. Not "everything after the first one":
+// 167 was applied on 2026-12-02 while 165, above it, still waits. A pending
+// section with no SQL in this file (162: its statements are in a separate
+// file) has nothing to hold back.
+const inSection = (st, s) => st.offset > s.offset && st.offset < s.end;
+function pendingSections(sql, statements = splitStatements(sql)) {
+  return migrationSections(sql).filter((s) => /NOT YET APPLIED/.test(s.title)
+    && statements.some((st) => inSection(st, s)));
 }
 
 function sectionOf(sections, offset) {
@@ -166,9 +166,9 @@ async function openDb(opts = {}) {
   const schema = opts.schemaSql != null ? opts.schemaSql : fs.readFileSync(SCHEMA_PATH, "utf8");
   const statements = splitStatements(schema);
   const sections = migrationSections(schema);
-  const cutoff = upTo === "live" ? liveCutoff(schema, statements) : null;
-  const pending = cutoff ? statements.filter((st) => st.offset >= cutoff.offset) : [];
-  let stoppedAt = cutoff ? cutoff.id : null;
+  const held = upTo === "live" ? pendingSections(schema, statements) : [];
+  const pending = statements.filter((st) => held.some((s) => inSection(st, s)));
+  let heldBack = held.map((s) => s.id);
 
   const db = await bootPglite();
   await db.exec(fs.readFileSync(STAND_IN_PATH, "utf8"));
@@ -215,8 +215,8 @@ async function openDb(opts = {}) {
     applied,
     skipped,
     statementCount: statements.length,
-    // The migration { upTo: "live" } stopped before; null once everything ran.
-    get stoppedAt() { return stoppedAt; },
+    // The migrations { upTo: "live" } held back; [] once everything ran.
+    get heldBack() { return heldBack; },
     // Named skips that did not fail here: stale, unless their statement is
     // still pending (live mode before applyPending()).
     get unusedSkips() {
@@ -224,7 +224,7 @@ async function openDb(opts = {}) {
     },
     async applyPending() {
       await apply(pending.splice(0));
-      stoppedAt = null;
+      heldBack = [];
     },
     // A signed-in user's token. o.aal: "aal1" (password) or "aal2" (MFA).
     asUser: (uid, fn, o = {}) => transact("authenticated", {
@@ -245,4 +245,4 @@ async function createUser(pg, { email, fullName = "Test Athlete", dob = "1995-01
   return res.rows[0].id;
 }
 
-module.exports = { openDb, createUser, splitStatements, migrationSections, liveCutoff, SKIPPED, SCHEMA_PATH };
+module.exports = { openDb, createUser, splitStatements, migrationSections, pendingSections, SKIPPED, SCHEMA_PATH };

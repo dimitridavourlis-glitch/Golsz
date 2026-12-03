@@ -1,18 +1,21 @@
 -- ============================================================
 -- 167 — profiles: no INSERT or DELETE from a client role.
--- NOT YET APPLIED (written 2026-11-18, AVA job 250 t3).
+-- APPLIED 2026-12-02 (written 2026-11-18, AVA job 250 t3): run in the
+-- Supabase SQL Editor by AVA with the owner's approval (#123), before job 250
+-- was merged; the POST-RUN CHECK below read all four false.
 --
 -- WHY. protect_profile_columns() (126.3/161) is a BEFORE UPDATE trigger: it
 -- pins plan, is_admin, admin_role, ai_unlimited, full_access and every other
 -- non-self-editable column on an UPDATE. An INSERT never reaches it. The base
 -- policy profiles_self is quoted in supabase-schema.sql as "(id = auth.uid())
 -- OR is_parent_of(id)" for every command, and Supabase grants `authenticated`
--- INSERT and DELETE on public tables by default. If both hold live, a signed-in
--- athlete can, in one script: delete their athletes row, delete their profiles
--- row, then insert a profiles row with their own id and plan = 'elite',
--- is_admin = true, ai_unlimited = true. tests/test_no_self_promotion.cjs does
--- exactly that against the schema and it lands. (Whether live profiles_self
--- really covers INSERT and DELETE is ASSUMED, not introspected: job 250 t6.)
+-- INSERT and DELETE on public tables by default. If both held live, a
+-- signed-in athlete could, in one script, have deleted their athletes row and
+-- their profiles row, then inserted a profiles row with their own id and
+-- plan = 'elite', is_admin = true, ai_unlimited = true.
+-- tests/test_no_self_promotion.cjs does exactly that against the schema
+-- without this file, and it lands. (Whether live profiles_self covered INSERT
+-- and DELETE was never introspected; this file closes the path either way.)
 --
 -- THE FIX. Take INSERT and DELETE on profiles away from anon and
 -- authenticated. Nothing legitimate needs them:

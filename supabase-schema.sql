@@ -7897,13 +7897,15 @@ create trigger outreach_targets_touch_updated_at
 
 
 -- ============================================================
--- 167 — NOT YET APPLIED, as of 2026-11-18.
+-- 167 — APPLIED 2026-12-02.
 --
 -- supabase-migration-167-no-self-promotion.sql, run in the Supabase SQL
--- Editor. Takes INSERT and DELETE on profiles away from anon and
--- authenticated: protect_profile_columns() guards UPDATE only, so with
--- profiles_self covering every command a signed-in athlete could delete their
--- row and insert one with plan 'elite' and is_admin true
+-- Editor by AVA with the owner's approval (#123), before job 250 was merged;
+-- its post-run check read all four privileges false, as the file says.
+-- Takes INSERT and DELETE on profiles away from anon and authenticated:
+-- protect_profile_columns() guards UPDATE only, so with profiles_self
+-- covering every command a signed-in athlete could have deleted their row
+-- and inserted one with plan 'elite' and is_admin true
 -- (tests/test_no_self_promotion.cjs). Profiles are created by
 -- handle_new_user() and deleted through the Admin API only. The file header
 -- has the pre/post checks and the rollback SQL.

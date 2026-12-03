@@ -111,8 +111,9 @@ node tests/test_<name>.cjs     # one suite
 - `supabase-schema.sql` is an append-only ledger of the live database, not a clean dump: never
   re-run it against live. Trust it over memory (e.g. `profiles` has no `email`, uses `dob`).
   Unapplied migrations are recorded there as NOT YET APPLIED.
-- Its policies, triggers and functions run in tests: `tests/_pg.cjs` (`openDb({ upTo: "live" })` stops before the
-  first pending migration). The stand-in's base policies are ASSUMED, not introspected, until the live probe
+- Its policies, triggers and functions run in tests: `tests/_pg.cjs` (`openDb({ upTo: "live" })` holds back
+  exactly the sections marked NOT YET APPLIED: 165 and 168 today, not the applied 167 between them). The
+  stand-in's base policies are ASSUMED, not introspected, until the live probe
   confirms them. CLAUDE.md § Architecture > Database rules run in tests. `tests/test_rls_athlete_isolation.cjs`
   shows one athlete (and anon) cannot read or change another's rows, sweeps every user-owned table from the catalog
   (a new table needs RLS and a seed, or an `ALLOWLIST` entry with a reason) and prints what is open on live.
@@ -123,8 +124,9 @@ node tests/test_<name>.cjs     # one suite
   protected profiles column (every column but the trigger's self-editable list), that sign-up metadata is not a
   claim, that every SECURITY DEFINER function a client may call is on `CALLABLE` with a reason, that a moderator
   cannot touch owner-only columns, and that api/scout.js's profile writers drop protected keys. Migration 167
-  (NOT YET APPLIED) revokes INSERT/DELETE on profiles from client roles: delete-then-insert bypassed the trigger.
-  The owner applies it first and soon (OWNER-RUNBOOK.md section 9): this public repo spells out that path.
+  (APPLIED on live 2026-12-02, by AVA with the owner's approval #123, before job 250 was merged) revokes
+  INSERT/DELETE on profiles from client roles: delete-then-insert bypassed the trigger. The suite holds it in both
+  runs, and a copy of the schema without 167 shows the script landing (the check is not vacuous).
   `tests/test_account_erasure_in_postgres.cjs` deletes athlete A the way api/delete-account.js does (cache patterns
   from api/_erasure.js, `admin_delete_profile_data`, the auth.users delete) and shows no row still names A outside
   its keep-list and every row of B's is unchanged; `PRIVACY_SAYS` ties each keep-list entry to the words in
@@ -135,7 +137,7 @@ node tests/test_<name>.cjs     # one suite
   SQL Editor, PASS/FAIL per check: RLS on t2's 41 relations, the stand-in's ASSUMED base policies vs live printed in
   full, the profile guard and t3's 31 protected columns, the 51 foreign keys' ON DELETE, SECURITY DEFINER EXECUTE
   grants, 166 not run, 167 and 168 applied; suite `test_probe_data_ownership.cjs`: all PASS with every migration,
-  only the 167/168 rows FAIL in the live state). On live, the 167 and 168 rows are the ONLY expected FAILs; the
+  only the 168 row FAILs in the live state, where 167 is applied). On live, the 168 row is the ONLY expected FAIL; the
   expectations are production's only as far as supabase-schema.sql records it, and the guard that keeps that honest
   is `tests/test_schema_file_covers_migrations.cjs` (every function, person FK, policy, unique index and column an APPLIED
   migration leaves must be in the test database, never counting 151 (`*** DO NOT APPLY`); it also runs the carried
@@ -144,7 +146,7 @@ node tests/test_<name>.cjs     # one suite
   search_events, 160.2), after t6 carried 126.5/.8/.11/.12/.14/.15; its column check then found 127.2's ops_heartbeat
   columns wrong (now 127's `name`, `last_ok_at`). Still not carried: 126.1/.4/.6/.9/.10 (bodies,
   policy text, volatility, plain indexes) and 126.16 (its two effects are in the suite's `SUPERSEDED`). A live FAIL
-  beyond 167/168: find the migration and carry it into supabase-schema.sql, never a migration's table into the
+  beyond 168's: find the migration and carry it into supabase-schema.sql, never a migration's table into the
   stand-in. `tools/check-live-isolation.cjs`
   (only 200-with-no-row or 401/403 is a PASS; any other answer FAILs as inconclusive): two throwaway athletes from
   `GOLSZ_ISOLATION_{A,B}_{EMAIL,PASSWORD}` (values never printed), A reads/patches B's pathway_plan, scout_history,
