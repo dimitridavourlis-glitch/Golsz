@@ -111,17 +111,27 @@ Relevant commands:
   and no text is under 11px. `tests/test_first_screen_design.cjs` pins all of it; it cannot see pixels, so look
   again in a browser after a change (375 and 1280 px).
 - **About answers a tap while it loads (AVA job 294 t2, 2026-12-07).** Budget: blocking time (tbt) <= 300 ms on a
-  phone profile (390 px, 4x slower CPU). AVA's check read 641 ms on /about.html. Cause: style, layout and paint of the
-  whole long page on a slow CPU, again when the web font arrives (t1's `--attribute`: Fonts, Paint, Layout, styles).
-  Fix: `about.html` loads `js/main.js` with `defer`, and the eight sections after the hero carry `.cv-auto`
-  (`content-visibility: auto; contain-intrinsic-size: auto 900px`, never the header or hero), so the browser skips them
-  until they near the screen. Stand-in heights made anchor jumps land 290-370 px low, so `initAnchorLanding()` adds
-  `.cv-drawn` to `<html>` (every section drawn) on arrival with a hash and on a click on a same-page `#` link. The
+  phone profile (390 px, 4x slower CPU). AVA's check read 641 ms on /about.html. Likely cause (641 ms not reproduced
+  offline; t1's `--attribute`: Fonts, Paint, Layout, styles): style, layout and paint of the whole long page on a slow
+  CPU, again when the web font arrives. Fix: `about.html` loads `js/main.js` with `defer`, and up to 439 px wide the
+  eight sections after the hero (never the header or hero) carry `.cv-auto` (`content-visibility: auto;
+  contain-intrinsic-size: auto var(--cv-height)`), so the browser skips them until they near the screen. Each section
+  sets its own `--cv-height`, its measured content height at 390 px (padding and border are added to it): a generic
+  900 px made the page 2,457 px too long at 390, and it shrank while scrolling (the scrollbar jumped). Wider screens
+  draw every section as before. After changing a section, serve the repo, run `tools/check-about-anchors.cjs <port>
+  --no-sandbox --scroll --widths 390` and copy its `cvHeights` into `--cv-height` (`heightChanges` lists every change
+  of the page's length during a 300 px-step scroll). Anchor jumps are worked out
+  from the stand-ins (with 900 px ones, nav clicks landed 840-990 px off), so `initAnchorLanding()` adds `.cv-drawn` to
+  `<html>` (every section drawn) on arrival with a hash and on a click on a same-page `#` link. Who gets the saving:
+  loads without a hash (AVA's check, index.html's "See how it works", outside links). Every nav and footer link, and
+  index.html's about.html#scout and #trust, carry a hash, so those visits draw every section at DOMContentLoaded. The
   class brings paint containment, which clips a section's overflow: check that before using it elsewhere.
   Suite `tests/test_about_responsive_load.cjs`. Re-measure: `"$AVA_RUN" --timeout 300 node tools/run-speed-chrome.cjs
   --no-sandbox --runs 3 /about.html` (`--tap` clicks `.nav-toggle` at DOMContentLoaded and adds `tapMs`;
   `--late-font=1500`); `tools/check-about-anchors.cjs` clicks the nav links and prints where each section lands.
-  Offline, tbt was 0 before and after; AVA's 641 ms is not reproduced (AI_HANDOFF.md has figures).
+  Offline, tbt was 0 before and after; AVA's 641 ms is not reproduced (AI_HANDOFF.md has figures). A full scroll at
+  390 px changed the page's length by 1 px (360 and 430 px: by up to 131 and 50 px per step), at 1280 not at all.
+  UNVERIFIED: the stand-ins with the real Archivo font (measured with the offline fallback font).
 - `index.html` is a single long page: How It Works, Features, and About are all sections on this one page
   (`#how-it-works`, `#features-section`, `#about-section`) rather than separate pages — an earlier
   consolidation collapsed a 5+ page site down to this plus Contact/Terms.

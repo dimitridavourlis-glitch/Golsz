@@ -5,34 +5,33 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-Frontend engineer (AVA job 294, t2: About answers a tap within 300 ms), 2026-12-07. t1 (QA agent) the same day.
+Frontend engineer (AVA job 294, t2 attempt 2: About answers a tap within 300 ms), 2026-12-07. t1 (QA agent) the same day.
 Before: QA agent and Frontend engineer (job 235, phone finish line), 2026-11-16..18; Claude Code (job 216), 2026-11-14.
 
 ## Current Branch
 `ava/294-make-about-html-answer-taps-sooner-while` (from main 23c7c5d); diff this job against main.
 
 ## Last Completed Work
-- **Job 294 t2: /about.html.** `about.html` loads `js/main.js` with `defer`; its 8 sections after the hero carry
-  `.cv-auto` (content-visibility: auto; contain-intrinsic-size: auto 900px); `initAnchorLanding()` (js/main.js) adds
-  `.cv-drawn` before anchor jumps. `tools/run-speed-chrome.cjs --tap` clicks `.nav-toggle` at DOMContentLoaded and
-  prints `tapMs`. Suite `test_about_responsive_load.cjs` (50); six broken copies (defer removed, class on the hero,
-  intrinsic size removed, #how-it-works id removed, class in the header, initAnchorLanding call removed) each failed it.
-- **t2 figures** (`"$AVA_RUN" --timeout 300 node tools/run-speed-chrome.cjs --no-sandbox --runs 3 [opts] /about.html`,
-  HeadlessChrome/141.0.7390.37, load average 2-3; ms):
-  - before (HEAD abafd9e): 390 tbt 0/0/0, lcp 656/428/472, longest 248/72/83; 1280 tbt 0, lcp 456/584/484; cls 0
-  - before `--late-font=1500 --attribute --widths 390`: tbt 0/0/0, longest 312/67/62, lcp 1984/1868/1956, cls 0.018
-  - defer only, same late-font run: tbt 0/0/0, longest 129/77/71, lcp 2000/1876/1948, cls 0.018
-  - defer + cv-auto, same: tbt 0/0/0, longest 280/59/59 (run 1 = cold tab, 77 ms script), lcp 2064/1888/1980, cls 0.019
-  - final code: 390 tbt 0/0/0, lcp 704/440/468, longest 161/67/0; 1280 tbt 0/0/0, lcp 432/544/520; cls 0
-  - final code `--tap`: 390 tbt 52/0/0, tapMs 226/10/6 (menu open, aria-expanded true, all 3); 1280 tbt 0/0/0
-  - AVA's browser tool, 390 and 1280: /about.html and #product, #how-it-works, #about-section load with no console
-    errors and scrollWidth = innerWidth. Before the anchor fix, #how-it-works (1280) and #about-section (390) landed
-    ~290 and ~370 px low against the unchanged copy's shots; after it they match those shots.
-  - Nav link clicks (`tools/check-about-anchors.cjs <port> --no-sandbox`, repo served by python3 -m http.server):
-    Product, How it works, About land at top 0 at 390 (phone menu) and 1280 (header); on the copy without
-    initAnchorLanding, #about-section landed at -839 (390) and -994 (1280).
-  - LCP: within 10% of today's back-to-back before run at both widths; 1280 reads 24% above t1's 388/416/400, and so did
-    the unchanged code today (456/584/484), so that gap is machine noise, not this change.
+- **Job 294 t2: /about.html** (attempt 2). `about.html` loads `js/main.js` with `defer`; up to 439 px wide its 8 sections
+  after the hero carry `.cv-auto` (content-visibility: auto; contain-intrinsic-size: auto var(--cv-height)), each with
+  its own `--cv-height` = its content height at 390 px (attempt 1's generic 900 px made the page shrink while
+  scrolling). `initAnchorLanding()` adds `.cv-drawn` before anchor jumps. `tools/check-about-anchors.cjs --scroll`
+  scrolls in 300 px wheel steps and prints `heightChanges`, reveal opacities, `heights`, `cvHeights`, shots. Suite
+  `test_about_responsive_load.cjs` (52); nine broken copies (defer removed, class on the hero, one --cv-height removed,
+  the intrinsic-size line removed, a generic 900px, no media query, #how-it-works id removed, class in the header,
+  initAnchorLanding call removed) each failed it.
+- **t2 figures** (HeadlessChrome/141.0.7390.37; repo or `git show abafd9e` copy served by python3 -m http.server):
+  - full scroll, `node tools/check-about-anchors.cjs <port> --no-sandbox --scroll --shots DIR`, scrollHeight px:
+    unchanged 390 8299 constant, 1280 6389 constant; 900 px stand-ins 390 10756->8299, 1280 9828->6389 (5-6 changes);
+    final 390 8298->8299 (one 1 px change), 1280 6389 constant; final 360 8355->8568, 430 8214->8122 (widest step
+    131 and 50). Reveals: 15/15 shown at both widths, mid-fade readings 18/14 (unchanged 16/14), none still at 0 at 390
+    after its pause; 1 at 1280 before and after. doc 390/390, 1280/1280. Shots: the nine 1280 ones byte-identical to
+    the unchanged page; 390 ones differ by tens of bytes, same picture (scout pair looked at, 1 px offset at most).
+  - nav clicks (same tool, no --scroll): Product, How it works, About land at top 0 at 390 and 1280.
+  - `node tools/run-speed-chrome.cjs --no-sandbox --runs 3 /about.html`, back to back, ms: unchanged 390 tbt 0/0/0 lcp
+    728/444/568, 1280 tbt 0/0/0 lcp 420/468/448; final 390 tbt 0/0/0 lcp 492/428/428, 1280 tbt 0/0/0 lcp 492/400/548;
+    cls 0 all. Earlier final run: 390 lcp 452/464/484, 1280 516/520/452. `--tap --widths 390`: tbt 0/0/0, tapMs
+    60/7/7 (menu opened all 3). 1280 now has no .cv-auto at all, so its LCP gap to t1's 388/416/400 is noise.
 - **Job 294 t1** (tools only): `tools/_blocking-time.cjs`, tbt on `time-first-screen.cjs` timing lines, the runner;
   suites `test_blocking_time.cjs` (16), `test_time_first_screen.cjs` (34). t1 baseline, ms: /about.html 390 fcp
   700/464/412, tbt 0/0/0, longest 289/101/55; /index.html 390 fcp 592/412/472, tbt 0/0/0, longest 93/56/93; both
@@ -61,9 +60,9 @@ Job 294 t1, t2 done. Next: t3 (nothing else got slower).
   in golsz-app.jsx, compiled to committed js/app.js + js/i18n/*.js. Migrations run by hand. Adults only.
 
 ## Latest Test / Build Status
-2026-12-07, t1 (tools and tests only, no app code): AVA's `npm ci`, `npm run check` and `npm test` passed on 6837aba,
-all suites, including blocking_time 16/16 and time_first_screen 34/34. Run here after that install, the same two and
-served_bundle 35/35 pass.
+2026-12-07, t2 attempt 2, run here: about_responsive_load 52/52; legal_ (2 suites), marketing_fonts_nonblocking,
+static_cache_headers, geo_call_scope, first_screen_design, anchor_integrity, and every suite reading about.html,
+styles.css or main.js (cache_headers, commercial_polish, legal_pages_visible, pricing, time_first_screen) pass.
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
@@ -72,7 +71,8 @@ served_bundle 35/35 pass.
 
 ## Next Recommended Action
 t3: the same runner on /index.html, /contact.html, /privacy.html, /terms.html before vs after (3+ loads each, back to
-back). UNVERIFIED: that AVA's online check (real Google Fonts) now reads <= 300 ms; offline tbt was 0 before and after.
+back). UNVERIFIED: that AVA's online check (real Google Fonts) now reads <= 300 ms (offline tbt was 0 before and after);
+the stand-ins with the real Archivo font (measured with the offline fallback font, so section heights may differ).
 
 ---
 _How to update: overwrite the sections above (do not append a log); put the agent name

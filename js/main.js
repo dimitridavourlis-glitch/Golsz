@@ -26,12 +26,13 @@
     initRegion();
   });
 
-  // ANCHORS LAND ON THEIR SECTION. Sections below the first view carry
-  // .cv-auto (css/styles.css): until drawn, each counts as a 900px stand-in,
-  // and a jump to about.html#how-it-works worked out from those heights landed
-  // 290-370px low. Before any jump to an anchor (a hash on arrival, or a click
-  // on a link to an #id on this page) .cv-drawn draws every section once; their
-  // real heights then stay, so the page lays out as it did without .cv-auto.
+  // ANCHORS LAND ON THEIR SECTION. On a phone, sections below the first view
+  // carry .cv-auto (css/styles.css): until drawn, each counts as its stand-in
+  // height, measured at 390px, so a jump worked out from those heights lands
+  // off by whatever they miss at this width (with 900px stand-ins, nav clicks
+  // landed 840-990px off). Before any jump to an anchor (a hash on arrival, or
+  // a click on a link to an #id on this page) .cv-drawn draws every section
+  // once; their real heights then stay, so the page lays out as without it.
   function initAnchorLanding() {
     var root = document.documentElement;
     if (!document.querySelector(".cv-auto")) return;

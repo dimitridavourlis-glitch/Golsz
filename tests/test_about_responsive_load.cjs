@@ -1,15 +1,19 @@
 // /about.html must answer a tap within 300 ms while it loads on a phone (AVA job 294, t2).
 //
-// AVA's speed check measured 641 ms of blocking time on /about.html (390 px, 4x slower CPU): on a slow
-// CPU most of this long static page's cost is style, layout and paint for the whole document, done again
-// when the web font arrives. Two changes keep that off the main thread, and this suite holds them:
+// AVA's speed check measured 641 ms of blocking time on /about.html (390 px, 4x slower CPU). The likely
+// cost (not reproduced offline) is style, layout and paint for the whole long page, done again when the
+// web font arrives. Two changes keep that off the main thread, and this suite holds them:
 //   1. js/main.js is loaded with `defer` (as index.html does). main.js starts on DOMContentLoaded, which
 //      fires after deferred scripts run, so its behaviour is the same.
-//   2. Every section after the hero carries `.cv-auto` (content-visibility: auto), so the browser skips it
-//      until it nears the screen. Each one needs an intrinsic size (its stand-in height until then; `auto`
-//      keeps the real one once drawn) or the page would collapse and the scrollbar jump. The header and the
-//      hero never carry it: the first view must always be drawn.
+//   2. On a phone (the rule sits in a max-width media query narrower than 900 px, so desktop draws every
+//      section as before), every section after the hero carries `.cv-auto` (content-visibility: auto), so
+//      the browser skips it until it nears the screen. Until then it counts as its stand-in height,
+//      `contain-intrinsic-size: auto var(--cv-height)`, and each section sets its own --cv-height (its
+//      measured content height at 390 px): a missing one would collapse the section, and a generic 900 px
+//      made the page 2,457 px longer than it is at 390 px, so the scrollbar shrank as the page was scrolled. The
+//      header and the hero never carry the class: the first view must always be drawn.
 // The nav's anchors (about.html#product, #how-it-works, #about-section) must still find their sections.
+// Re-measure the stand-ins after changing a section: tools/check-about-anchors.cjs --scroll.
 //
 // Run against a copy (e.g. a mutant under node_modules/.cache) with ABOUT_LOAD_ROOT=<dir holding
 // about.html, css/styles.css and js/main.js>.
@@ -34,7 +38,8 @@ const tagsWithClass = (html) => (html.match(/<[a-z][^>]*>/gi) || []).filter((t) 
 // Every CSS rule (selector, body); @media wrappers are skipped, their inner rules kept.
 const rules = [];
 for (const m of CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)) rules.push({ selector: m[1].trim(), body: m[2] });
-const INTRINSIC = /contain-intrinsic-size:\s*auto\s+\d+(?:\.\d+)?(?:px|rem|em|vh|svh|dvh)\b/;
+const INTRINSIC = /contain-intrinsic-size:\s*auto\s+var\(--cv-height\)/;
+const OWN_HEIGHT = /(?:^|;)\s*--cv-height:\s*([1-9]\d*)px\s*(?:;|$)/;
 
 console.log("-- js/main.js is deferred --");
 const mainScripts = ABOUT.match(/<script\b[^>]*\bsrc="(?:\/)?js\/main\.js[^"]*"[^>]*>/gi) || [];
@@ -49,15 +54,17 @@ ok(cvRules.length > 0, "css/styles.css has a content-visibility: auto rule");
 ok(cvRules.some((r) => r.selector.split(",").map((s) => s.trim()).includes("." + CLASS)),
   "the content-visibility: auto rule is ." + CLASS);
 for (const r of cvRules) {
-  ok(INTRINSIC.test(r.body), "'" + r.selector + "' sets contain-intrinsic-size: auto <length> beside content-visibility: auto");
+  ok(INTRINSIC.test(r.body), "'" + r.selector + "' sets contain-intrinsic-size: auto var(--cv-height) beside content-visibility: auto");
 }
+// Phones only: the stand-ins are measured at 390 px, and desktop had no blocking time to save.
+const phoneOnly = /@media\s*\(max-width:\s*(\d+)px\)\s*\{\s*\.cv-auto\s*\{[^}]*content-visibility:\s*auto/.exec(CSS);
+ok(phoneOnly && Number(phoneOnly[1]) < 900, "the ." + CLASS + " rule sits in @media (max-width: <900px), so desktop draws every section");
+ok(cvRules.length === 1, "only that one rule turns content-visibility: auto on (found " + cvRules.length + ")");
 const marked = tagsWithClass(ABOUT);
 ok(marked.length > 0, "about.html puts ." + CLASS + " on its sections below the first view");
 for (const tag of marked) {
   const inline = (/\bstyle="([^"]*)"/.exec(tag) || [])[1] || "";
-  const own = /contain-intrinsic-size/.test(inline) ? INTRINSIC.test("contain-intrinsic-size:" + inline.split("contain-intrinsic-size:")[1]) : null;
-  const fromRule = cvRules.some((r) => r.selector.split(",").map((s) => s.trim()).includes("." + CLASS) && INTRINSIC.test(r.body));
-  ok(own === null ? fromRule : own, "has an intrinsic size: " + tag.slice(0, 80));
+  ok(OWN_HEIGHT.test(inline), "sets its own --cv-height: <px> (its measured content height at 390 px): " + tag.slice(0, 80));
   ok(/^<section\b/i.test(tag), "only <section> tags carry ." + CLASS + ": " + tag.slice(0, 80));
 }
 
