@@ -17,12 +17,14 @@ Before: QA agent and Frontend engineer (job 235, phone finish line), 2026-11-16.
   `timing` line has `tbt= longest= longtasks=`; `--busy=<ms>` control; about/contact/privacy/terms now served with the
   script), runner `tools/run-speed-chrome.cjs` (CDP pipe, Playwright headless shell, 390x844 at 4x CPU, 1280x800,
   165 ms / 9 Mbps, `--runs`, `--budget`, `--attribute`, `--late-font`). Suites: `test_blocking_time.cjs` (16; all 14
-  broken copies under node_modules/.cache/bt-mutants failed it), `test_time_first_screen.cjs` (34).
+  broken copies failed it), `test_time_first_screen.cjs` (34).
 - **Baseline 2026-12-07, today's code** (`"$AVA_RUN" --timeout 540 node tools/run-speed-chrome.cjs --no-sandbox /about.html
   /index.html`, HeadlessChrome/141.0.7390.37, 3 runs each; ms):
   - /about.html 390 4x CPU: fcp 700/464/412, tbt 0/0/0, longest 289/101/55, longtasks 2/1/1
   - /index.html 390 4x CPU: fcp 592/412/472, tbt 0/0/0, longest 93/56/93, longtasks 1/1/1
   - /about.html and /index.html 1280: fcp 408-580, tbt 0, longtasks 0; cls 0 everywhere but one 0.005 (index 1280)
+  - lcp, not kept from that run: the same command again on 6837aba (load average 1.2-2.5) read lcp = fcp on all 12
+    loads, tbt 0: /about.html 390 764/404/512, 1280 388/416/400; /index.html 390 544/576/556, 1280 532/448/488.
   - `--busy=400 --widths 390 /about.html`: tbt 355/351/351, verdict fail (positive control), exit 1.
   - Noise: a later single load (`--runs 1 /about.html`, final runner file) read tbt 201 at 390 (fcp 1452, 3 long
     tasks, longest 289; pass) and a 168 ms task at 1280 (tbt 0). Compare runs on a quiet machine, 3+ loads each.
@@ -30,7 +32,8 @@ Before: QA agent and Frontend engineer (job 235, phone finish line), 2026-11-16.
   55-99 ms task, adding 0 after FCP: RecalculateStyles 8-29, Layout 13-22, Fonts 15-21 (FontCache::GetFontPlatformData),
   Paint 8-11. With `--late-font=1500` (a stand-in font arriving after FCP): tbt 0/149/0, longest 380/173/483, lcp
   ~2 s; run 2 had 320 ms of script (FunctionCall) and 94 ms of ResourceFetcher::requestResource inside long tasks.
-  Raw lines: node_modules/.cache/speed-run/*.jsonl (not committed).
+  The raw lines and the 14 broken copies were in node_modules/.cache, which AVA's `npm ci` on 6837aba deleted, so these
+  figures are the saved attribution. `npm ci` empties node_modules: keep raw lines a later step needs in this file.
 - **Not reproduced:** AVA's 641 ms. Here no long task runs more than 50 ms past FCP, so tbt is 0. UNVERIFIED why AVA's
   check differs (it may get the real Google Fonts, which this offline Chrome never does, or throttle differently).
 - Job 235 (on main): CLAUDE.md § "The installed app fills an iPhone screen" and § "Every main step fits a 390px phone".
@@ -52,9 +55,9 @@ Job 294 t1 done. Next: t2 (About page answers a tap within 300 ms), t3 (nothing 
   in golsz-app.jsx, compiled to committed js/app.js + js/i18n/*.js. Migrations run by hand. Adults only.
 
 ## Latest Test / Build Status
-2026-12-07, t1 (tools and tests only, no app code): blocking_time 16/16, time_first_screen 34/34, static_cache_headers
-11/11, unpublish_internal 53/53; syntax step plus the three tool files OK. served_bundle could not run in this worktree
-(node_modules has no @babel: the install AVA lists as already failing). Full `npm run check` left to AVA's run.
+2026-12-07, t1 (tools and tests only, no app code): AVA's `npm ci`, `npm run check` and `npm test` passed on 6837aba,
+all suites, including blocking_time 16/16 and time_first_screen 34/34. Run here after that install, the same two and
+served_bundle 35/35 pass.
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:

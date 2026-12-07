@@ -163,7 +163,9 @@ Relevant commands:
   390x844 at 4x slower CPU and 1280x800, 3 loads each, one JSON line per load with the verdict; `--busy=400` is the
   positive control (it must fail), `--attribute` prints what the main thread did inside the long tasks. Baseline
   2026-12-07: tbt 0 on both pages at both widths (AI_HANDOFF.md of that day has the numbers); AVA's check had
-  measured 641 ms on /about.html, which this offline run does not reproduce (UNVERIFIED why).
+  measured 641 ms on /about.html, which this offline run does not reproduce (UNVERIFIED why). Readings are noisy (a
+  later single load of /about.html read 201 ms at 390); compare 3+ loads per setting on a quiet machine, before and
+  after back to back.
 - **The first screen holds still (layout shift, 2026-11-10, AVA job 199).** Budget: layout shift (CLS) <= 0.10 on
   either page. AVA's speed check measured 0.23 on `/golsz-app.html` at phone size. Cause: the web fonts were only
   found when the app mounted (the `@import` in `CSS`), so the sign-up screen was drawn in the fallback font and
