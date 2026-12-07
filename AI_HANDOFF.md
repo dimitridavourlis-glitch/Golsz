@@ -63,6 +63,8 @@ Job 294 t1, t2 done. Next: t3 (nothing else got slower).
 2026-12-07, t2 attempt 2, run here: about_responsive_load 52/52; legal_ (2 suites), marketing_fonts_nonblocking,
 static_cache_headers, geo_call_scope, first_screen_design, anchor_integrity, and every suite reading about.html,
 styles.css or main.js (cache_headers, commercial_polish, legal_pages_visible, pricing, time_first_screen) pass.
+AVA's `npm run check` and `npm test` passed on c95fd90 (all suites, about_responsive_load 52/52). Re-run here on
+c95fd90 through `$AVA_RUN`, `npm run check` printed "151/151 suites passed (7790 assertions)".
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:

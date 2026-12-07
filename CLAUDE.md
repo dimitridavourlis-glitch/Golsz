@@ -118,14 +118,15 @@ Relevant commands:
   contain-intrinsic-size: auto var(--cv-height)`), so the browser skips them until they near the screen. Each section
   sets its own `--cv-height`, its measured content height at 390 px (padding and border are added to it): a generic
   900 px made the page 2,457 px too long at 390, and it shrank while scrolling (the scrollbar jumped). Wider screens
-  draw every section as before. After changing a section, serve the repo, run `tools/check-about-anchors.cjs <port>
-  --no-sandbox --scroll --widths 390` and copy its `cvHeights` into `--cv-height` (`heightChanges` lists every change
-  of the page's length during a 300 px-step scroll). Anchor jumps are worked out
+  draw every section as before. After changing a section, serve the repo, run `node tools/check-about-anchors.cjs
+  <port> --no-sandbox --scroll --widths 390` and copy its `cvHeights` into `--cv-height` (`heightChanges` lists
+  every change of the page's length during a 300 px-step scroll). Anchor jumps are worked out
   from the stand-ins (with 900 px ones, nav clicks landed 840-990 px off), so `initAnchorLanding()` adds `.cv-drawn` to
   `<html>` (every section drawn) on arrival with a hash and on a click on a same-page `#` link. Who gets the saving:
-  loads without a hash (AVA's check, index.html's "See how it works", outside links). Every nav and footer link, and
-  index.html's about.html#scout and #trust, carry a hash, so those visits draw every section at DOMContentLoaded. The
-  class brings paint containment, which clips a section's overflow: check that before using it elsewhere.
+  loads without a hash (AVA's check, index.html's "See how it works", outside links). Every nav and footer link and
+  every index.html link into About except "See how it works" (#product, #scout, #how-it-works, #trust) carries a hash,
+  so those visits draw every section at DOMContentLoaded. The class brings paint containment, which clips a section's
+  overflow: check that before using it elsewhere.
   Suite `tests/test_about_responsive_load.cjs`. Re-measure: `"$AVA_RUN" --timeout 300 node tools/run-speed-chrome.cjs
   --no-sandbox --runs 3 /about.html` (`--tap` clicks `.nav-toggle` at DOMContentLoaded and adds `tapMs`;
   `--late-font=1500`); `tools/check-about-anchors.cjs` clicks the nav links and prints where each section lands.
