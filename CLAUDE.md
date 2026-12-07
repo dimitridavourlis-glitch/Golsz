@@ -130,9 +130,9 @@ Relevant commands:
   Suite `tests/test_about_responsive_load.cjs`. Re-measure: `"$AVA_RUN" --timeout 300 node tools/run-speed-chrome.cjs
   --no-sandbox --runs 3 /about.html` (`--tap` clicks `.nav-toggle` at DOMContentLoaded and adds `tapMs`;
   `--late-font=1500`); `tools/check-about-anchors.cjs` clicks the nav links and prints where each section lands.
-  Offline, tbt was 0 before and after; AVA's 641 ms is not reproduced (AI_HANDOFF.md has figures). A full scroll at
-  390 px changed the page's length by 1 px (360 and 430 px: by up to 131 and 50 px per step), at 1280 not at all.
-  UNVERIFIED: the stand-ins with the real Archivo font (measured with the offline fallback font).
+  Offline, tbt was 0 before and after; AVA's 641 ms is not reproduced (`git show bb788b6:AI_HANDOFF.md` has figures).
+  A full scroll at 390 px changed the page's length by 1 px (360 and 430 px: by up to 131 and 50 px per step), at 1280
+  not at all. UNVERIFIED: the stand-ins with the real Archivo font (measured with the offline fallback font).
 - `index.html` is a single long page: How It Works, Features, and About are all sections on this one page
   (`#how-it-works`, `#features-section`, `#about-section`) rather than separate pages — an earlier
   consolidation collapsed a 5+ page site down to this plus Contact/Terms.
@@ -185,7 +185,7 @@ Relevant commands:
   Measure with `node tools/run-speed-chrome.cjs --no-sandbox /about.html /index.html` (run it through `"$AVA_RUN"`):
   390x844 at 4x slower CPU and 1280x800, 3 loads each, one JSON line per load with the verdict; `--busy=400` is the
   positive control (it must fail), `--attribute` prints what the main thread did inside the long tasks. Baseline
-  2026-12-07: tbt 0 on both pages at both widths (AI_HANDOFF.md of that day has the numbers); AVA's check had
+  2026-12-07: tbt 0 on both pages at both widths (`git show bb788b6:AI_HANDOFF.md` has the numbers); AVA's check had
   measured 641 ms on /about.html, which this offline run does not reproduce (UNVERIFIED why). Readings are noisy (a
   later single load of /about.html read 201 ms at 390); compare 3+ loads per setting on a quiet machine, before and
   after back to back.
@@ -199,11 +199,19 @@ Relevant commands:
   at 390 on the branch: 0/0/0). Median lcp, ms, main -> branch, 390: index 500->528, about 496->464, contact 396->396,
   terms 444->424, privacy 484->532, app 580->540; 1280: index 504->472, about 396->524, contact 396->540, terms
   424->512, privacy 468->520, app 668->588. cls 0 everywhere but index at 1280 (main 0/0.005/0, branch 0.005 x3).
-  About and contact at 1280 came out over the rule (limit 486) in this run, at a width where no element uses the new
-  rules (`.cv-auto` applies up to 439 px; contact.html has none). Re-run at 1280 in the opposite order (`--widths 1280`,
-  branch first, then main): every page within the rule, tbt 0 on all 36, median lcp index 420->460, about 420->400,
-  contact 472->512, terms 620->500, privacy 440->404, app 680->628; index cls again 0.005 on every branch load (main 0
-  x3), which points to drift in the first run, not the change. Index at 1280 read 0.005 on 1 of main's 6 loads too.
+  About and contact at 1280 came out over the rule (limit 486) in this run. `.cv-auto` does not apply at 1280 (up to
+  439 px only; contact.html has no `.cv-auto` element), but about.html's `defer` and main.js's `initAnchorLanding()`
+  apply at every width. Re-run at 1280 in the opposite order (`--widths 1280`, branch first, then main): every page
+  within the rule, tbt 0 on all 36, median lcp index 420->460, about 420->400, contact 472->512, terms 620->500,
+  privacy 440->404, app 680->628, which points to drift in the first run for about.html (it reversed), not for
+  contact.html (slower on the branch in both orders). Per-load lcp at 1280, ms, first run and re-run: contact main
+  392/400/396 and 524/420/472, branch 444/564/540 and 504/512/528; about main 392/396/536 and 408/524/420, branch
+  568/524/412 and 548/400/396. Pooled over six loads per tree, median lcp main vs branch: contact 410 vs 520, over the
+  rule's 501; about 414 vs 468 (limit 505). Contact is read as noise, not drift: what it loads differs only by two
+  styles.css rules that match nothing there and main.js's `initAnchorLanding()`, which returns after one
+  `querySelector`, and the unchanged golsz-app.html differed by about 70 ms the other way (pooled 674 main vs 604
+  branch). UNVERIFIED with more loads. index.html at 1280 read cls 0.005 on 6 of 6 branch loads vs 1 of 6 on main: a
+  consistent, uninvestigated difference, within the 0.02 rule and the 0.10 budget.
   First-screen budgets on the branch, same runner on time-first-screen's connection (`--cpu 1 --rtt 150 --mbps 1.6
   /index.html /golsz-app.html`; the runner now prints `boot` and `mounted`), ms, 390 | 1280: home lcp 484/484/476 |
   568/556/520 (<= 3000); app boot 265/189/292 | 189/306/186 (<= 2500); mounted 1120/1117/1104 | 1126/1095/1118

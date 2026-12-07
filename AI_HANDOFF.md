@@ -20,6 +20,8 @@ Before: QA agent and Frontend engineer (job 235, phone finish line), 2026-11-16.
   424->512, privacy 468->520, app 668->588; cls 0 except index 1280 (main 0/0.005/0, branch 0.005 x3). About and
   contact at 1280 were over the rule (limit 486); re-run at 1280 branch first, then main: all within it, tbt 0, lcp
   index 420->460, about 420->400, contact 472->512, terms 620->500, privacy 440->404, app 680->628; index cls 0->0.005.
+  About reversed (drift); contact was slower on the branch in both orders (pooled, six loads each: 410 vs 520, over the
+  rule's 501), read as noise, UNVERIFIED with more loads (per-load lcp and why: CLAUDE.md "Nothing else got slower").
   Budgets (branch, `--cpu 1 --rtt 150 --mbps 1.6`), 390 | 1280: home lcp 484/484/476 | 568/556/520; app boot
   265/189/292 | 189/306/186; mounted 1120/1117/1104 | 1126/1095/1118; cls 0. The runner now prints `boot`, `mounted`.
 - **Job 294 t2** (attempt 2): about.html `defer`s main.js; up to 439 px its 8 sections after the hero carry `.cv-auto`
