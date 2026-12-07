@@ -110,6 +110,18 @@ Relevant commands:
   desktop, every field has a visible `<label>`, the chosen tab is a raised surface (gold is the submit button's),
   and no text is under 11px. `tests/test_first_screen_design.cjs` pins all of it; it cannot see pixels, so look
   again in a browser after a change (375 and 1280 px).
+- **About answers a tap while it loads (AVA job 294 t2, 2026-12-07).** Budget: blocking time (tbt) <= 300 ms on a
+  phone profile (390 px, 4x slower CPU). AVA's check read 641 ms on /about.html. Cause: style, layout and paint of the
+  whole long page on a slow CPU, again when the web font arrives (t1's `--attribute`: Fonts, Paint, Layout, styles).
+  Fix: `about.html` loads `js/main.js` with `defer`, and the eight sections after the hero carry `.cv-auto`
+  (`content-visibility: auto; contain-intrinsic-size: auto 900px`, never the header or hero), so the browser skips them
+  until they near the screen. Stand-in heights made anchor jumps land 290-370 px low, so `initAnchorLanding()` adds
+  `.cv-drawn` to `<html>` (every section drawn) on arrival with a hash and on a click on a same-page `#` link. The
+  class brings paint containment, which clips a section's overflow: check that before using it elsewhere.
+  Suite `tests/test_about_responsive_load.cjs`. Re-measure: `"$AVA_RUN" --timeout 300 node tools/run-speed-chrome.cjs
+  --no-sandbox --runs 3 /about.html` (`--tap` clicks `.nav-toggle` at DOMContentLoaded and adds `tapMs`;
+  `--late-font=1500`); `tools/check-about-anchors.cjs` clicks the nav links and prints where each section lands.
+  Offline, tbt was 0 before and after; AVA's 641 ms is not reproduced (AI_HANDOFF.md has figures).
 - `index.html` is a single long page: How It Works, Features, and About are all sections on this one page
   (`#how-it-works`, `#features-section`, `#about-section`) rather than separate pages — an earlier
   consolidation collapsed a 5+ page site down to this plus Contact/Terms.

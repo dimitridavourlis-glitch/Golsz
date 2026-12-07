@@ -1181,6 +1181,26 @@ select {
   .reveal { opacity: 1; transform: none; transition: none; }
 }
 
+/* Sections below the first view are drawn when they come near the screen.
+   On a phone's slow CPU most of a long static page's load is style, layout
+   and paint for the whole document, done again when the web font arrives;
+   AVA's speed check measured 641 ms of blocking time on about.html.
+   content-visibility: auto lets the browser skip a section until it nears
+   the viewport. contain-intrinsic-size is its stand-in height until then,
+   and `auto` keeps its real height once drawn, so the page does not shrink
+   back when it scrolls away. Never on the header or the hero: the first view
+   must always be drawn. tests/test_about_responsive_load.cjs pins this. */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}
+/* A jump to an anchor is worked out from the heights above it, and stand-ins
+   made it land hundreds of px off; js/main.js (initAnchorLanding) adds this
+   before any such jump, so every section is drawn at its real height. */
+.cv-drawn .cv-auto {
+  content-visibility: visible;
+}
+
 /* ==========================================================================
    Page hero (inner pages)
    ========================================================================== */

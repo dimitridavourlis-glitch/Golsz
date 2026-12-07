@@ -22,8 +22,25 @@
     initMobileNav();
     initActiveNav();
     initScrollReveal();
+    initAnchorLanding();
     initRegion();
   });
+
+  // ANCHORS LAND ON THEIR SECTION. Sections below the first view carry
+  // .cv-auto (css/styles.css): until drawn, each counts as a 900px stand-in,
+  // and a jump to about.html#how-it-works worked out from those heights landed
+  // 290-370px low. Before any jump to an anchor (a hash on arrival, or a click
+  // on a link to an #id on this page) .cv-drawn draws every section once; their
+  // real heights then stay, so the page lays out as it did without .cv-auto.
+  function initAnchorLanding() {
+    var root = document.documentElement;
+    if (!document.querySelector(".cv-auto")) return;
+    if (location.hash) root.classList.add("cv-drawn");
+    document.addEventListener("click", function (e) {
+      var link = e.target.closest ? e.target.closest("a[href*='#']") : null;
+      if (link && link.hash && link.pathname === location.pathname) root.classList.add("cv-drawn");
+    });
+  }
 
   // ONE GEO CALL, TWO CONSUMERS, AND NEITHER ONE GATES THE OTHER.
   //

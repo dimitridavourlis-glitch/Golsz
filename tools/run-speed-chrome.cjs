@@ -21,8 +21,10 @@
 //            GC, Fonts, Images, Other), ms of self time, plus the busiest trace event names
 //   --chrome PATH (or CHROME_PATH); default Playwright's chromium_headless_shell, else Google Chrome.
 //   --no-sandbox passes Chrome's own flag: needed when this runs inside another sandbox.
+//   --tap    at phone widths, clicks the menu button (.nav-toggle) the moment DOMContentLoaded fires and
+//            adds tapMs (how long until aria-expanded="true"; null if it never opened within TAP_WAIT_MS)
 // Prints one JSON line per load: page, width, run, fcp, lcp, cls, tbt, longest, longtasks, capped, verdict.
-// Exit code 1 when a load gave no reading or failed its budget.
+// Exit code 1 when a load gave no reading, failed its budget, or (with --tap) did not open the menu.
 // Chrome talks over a private pipe and every host but this Mac goes to a proxy that is not there, so the
 // page cannot reach the internet (web fonts fail, as in the other tools); the server binds to 127.0.0.1.
 "use strict";
@@ -69,6 +71,8 @@ const busyMs = Number(option("busy", 0));
 const lateFontMs = option("late-font", null);
 const widths = String(option("widths", DEFAULTS.widths.join(","))).split(",").map(Number);
 const attribute = process.argv.includes("--attribute");
+const tap = process.argv.includes("--tap");
+const TAP_WAIT_MS = 10000;
 const shell = path.join(os.homedir(), "Library", "Caches", "ms-playwright", "chromium_headless_shell-1194", "chrome-mac", "headless_shell");
 const chromePath = option("chrome", process.env.CHROME_PATH || (fs.existsSync(shell) ? shell : "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
 
@@ -179,6 +183,32 @@ function attributeTrace(events) {
     categories: top(categories, 12), topEvents: top(names, 12).map((e) => ({ ...e, category: bucketOf(e.name) })) };
 }
 
+// --tap: the first tap a visitor can make while the page still loads. Resolves to the ms from the click to
+// aria-expanded="true" on .nav-toggle (the page's own state, read after its handler ran), or null.
+function tapMenuOnDomContentLoaded(chrome, sessionId) {
+  return new Promise((resolve) => {
+    const onEvent = async (m) => {
+      if (m.method !== "Page.domContentEventFired" || m.sessionId !== sessionId) return;
+      chrome.listeners.splice(chrome.listeners.indexOf(onEvent), 1);
+      try {
+        const box = await chrome.send("Runtime.evaluate", { returnByValue: true, expression:
+          "(() => { const r = document.querySelector('.nav-toggle').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()" }, sessionId);
+        const { x, y } = box.result.value;
+        const started = Date.now();
+        for (const type of ["mousePressed", "mouseReleased"]) {
+          await chrome.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, sessionId);
+        }
+        const opened = await chrome.send("Runtime.evaluate", { awaitPromise: true, returnByValue: true, expression:
+          "new Promise((done) => { const t = document.querySelector('.nav-toggle'); const at = Date.now();" +
+          " (function look() { if (t.getAttribute('aria-expanded') === 'true' && document.querySelector('.mobile-panel.is-open')) return done(true);" +
+          " if (Date.now() - at > " + TAP_WAIT_MS + ") return done(false); setTimeout(look, 10); })(); })" }, sessionId);
+        resolve(opened.result.value === true ? Date.now() - started : null);
+      } catch (e) { resolve(null); }
+    };
+    chrome.listeners.push(onEvent);
+  });
+}
+
 async function load(chrome, server, page, width, run) {
   const { targetId } = await chrome.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await chrome.send("Target.attachToTarget", { targetId, flatten: true });
@@ -194,10 +224,12 @@ async function load(chrome, server, page, width, run) {
     if (m.method === "Tracing.tracingComplete" && m.sessionId === sessionId && traceDone) traceDone();
   };
   chrome.listeners.push(onMessage);
+  const tapped = tap && phone ? tapMenuOnDomContentLoaded(chrome, sessionId) : null;
   if (attribute) await chrome.send("Tracing.start", { categories: TRACE_CATEGORIES, transferMode: "ReportEvents" }, sessionId);
   const timing = server.nextTiming(TIMING_WAIT_MS);
   await chrome.send("Page.navigate", { url: "http://127.0.0.1:" + server.port + page }, sessionId);
   const line = await timing;
+  const tapMs = tapped ? await tapped : undefined;
   let attribution;
   if (attribute) {
     const complete = new Promise((r) => { traceDone = r; });
@@ -211,7 +243,7 @@ async function load(chrome, server, page, width, run) {
   const verdict = blockingVerdict({ tbt, budget });
   return { page, width, run, cpu: phone ? cpu : 1, fcp: field(line, "fcp"), lcp: field(line, "lcp"), cls: field(line, "cls"),
     tbt, longest: field(line, "longest"), longtasks: field(line, "longtasks"), capped: field(line, "tbtCapped") === 1,
-    busy: busyMs || 0, budget, verdict: verdict.verdict, reason: verdict.reason, ...(attribution ? { attribution } : {}), ...(line ? {} : { error: "no timing line within " + TIMING_WAIT_MS / 1000 + " s" }) };
+    busy: busyMs || 0, budget, ...(tapMs !== undefined ? { tapMs } : {}), verdict: verdict.verdict, reason: verdict.reason, ...(attribution ? { attribution } : {}), ...(line ? {} : { error: "no timing line within " + TIMING_WAIT_MS / 1000 + " s" }) };
 }
 
 async function main() {
@@ -227,7 +259,7 @@ async function main() {
       for (const page of list) {
         for (let run = 1; run <= runs; run++) {
           const out = await load(chrome, server, page, width, run);
-          if (out.verdict !== "pass") bad++;
+          if (out.verdict !== "pass" || out.tapMs === null) bad++;
           console.log(JSON.stringify(out));
         }
       }
@@ -241,4 +273,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(String(e.message || e)); process.exitCode = 1; });
 
-module.exports = { attributeTrace, field, DEFAULTS };
+module.exports = { attributeTrace, field, startChrome, DEFAULTS };

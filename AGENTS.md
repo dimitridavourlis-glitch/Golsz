@@ -48,7 +48,8 @@ publish.** Full detail: CLAUDE.md § What this is; README.md.
   is its positive control; CLAUDE.md "The first screen holds still").
   Speed budgets (simulated phone connection): home LCP 3000 ms, boot screen 2500 ms, first screen 5000 ms;
   measure with `tools/time-first-screen.cjs` (CLAUDE.md "First-screen speed"). Tap blocking time (tbt) <= 300 ms on
-  a phone: `tools/run-speed-chrome.cjs` (4x CPU at 390, `--busy=400` control; CLAUDE.md "Tap blocking time"). Real phone/cellular, signed-in
+  a phone: `tools/run-speed-chrome.cjs` (4x CPU at 390, `--busy=400` control, `--tap`; CLAUDE.md "Tap blocking time";
+  About's `defer` + `.cv-auto` sections: "About answers a tap while it loads"). Real phone/cellular, signed-in
   Home and production-edge CDN latency are UNVERIFIED.
 - Backend: Vercel serverless functions in `api/` and Supabase (Postgres + RLS, Auth, Realtime,
   Storage). Real Scout traffic goes through `api/scout.js`, which holds the AI key server-side.
