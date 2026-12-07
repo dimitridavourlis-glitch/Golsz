@@ -23,7 +23,9 @@
 //   --no-sandbox passes Chrome's own flag: needed when this runs inside another sandbox.
 //   --tap    at phone widths, clicks the menu button (.nav-toggle) the moment DOMContentLoaded fires and
 //            adds tapMs (how long until aria-expanded="true"; null if it never opened within TAP_WAIT_MS)
-// Prints one JSON line per load: page, width, run, fcp, lcp, cls, tbt, longest, longtasks, capped, verdict.
+// Prints one JSON line per load: page, width, run, fcp, lcp, cls, boot, mounted (null except on golsz-app.html),
+// tbt, longest, longtasks, capped, verdict. `--cpu 1 --rtt 150 --mbps 1.6` is time-first-screen.cjs's budget
+// connection (no CPU slowdown), so its BUDGETS (home LCP, app boot and mounted, CLS) can be read from this too.
 // Exit code 1 when a load gave no reading, failed its budget, or (with --tap) did not open the menu.
 // Chrome talks over a private pipe and every host but this Mac goes to a proxy that is not there, so the
 // page cannot reach the internet (web fonts fail, as in the other tools); the server binds to 127.0.0.1.
@@ -242,7 +244,7 @@ async function load(chrome, server, page, width, run) {
   const tbt = field(line, "tbt");
   const verdict = blockingVerdict({ tbt, budget });
   return { page, width, run, cpu: phone ? cpu : 1, fcp: field(line, "fcp"), lcp: field(line, "lcp"), cls: field(line, "cls"),
-    tbt, longest: field(line, "longest"), longtasks: field(line, "longtasks"), capped: field(line, "tbtCapped") === 1,
+    boot: field(line, "boot"), mounted: field(line, "mounted"), tbt, longest: field(line, "longest"), longtasks: field(line, "longtasks"), capped: field(line, "tbtCapped") === 1,
     busy: busyMs || 0, budget, ...(tapMs !== undefined ? { tapMs } : {}), verdict: verdict.verdict, reason: verdict.reason, ...(attribution ? { attribution } : {}), ...(line ? {} : { error: "no timing line within " + TIMING_WAIT_MS / 1000 + " s" }) };
 }
 

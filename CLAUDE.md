@@ -189,6 +189,27 @@ Relevant commands:
   measured 641 ms on /about.html, which this offline run does not reproduce (UNVERIFIED why). Readings are noisy (a
   later single load of /about.html read 201 ms at 390); compare 3+ loads per setting on a quiet machine, before and
   after back to back.
+- **Nothing else got slower (AVA job 294 t3, 2026-12-07).** t2 put `.cv-auto` in the shared `css/styles.css` and
+  `initAnchorLanding()` in the shared `js/main.js`, so six pages were measured on origin/main (23c7c5d) and on the
+  branch, one server per tree, back to back on one machine. Main's tree: `git archive origin/main | tar -x -C
+  node_modules/.cache/t3-main`, then this branch's `tools/` copied in, so only the pages differ. Per tree:
+  `"$AVA_RUN" --timeout 1500 node <tree>/tools/run-speed-chrome.cjs --no-sandbox --runs 3 /index.html /about.html
+  /contact.html /terms.html /privacy.html /golsz-app.html` (390 at 4x CPU, then 1280; 165 ms, 9 Mbps). Rule: the
+  branch's median tbt and lcp within 10% + 50 ms of main's, cls within 0.02. tbt was 0 on all 72 loads (/about.html
+  at 390 on the branch: 0/0/0). Median lcp, ms, main -> branch, 390: index 500->528, about 496->464, contact 396->396,
+  terms 444->424, privacy 484->532, app 580->540; 1280: index 504->472, about 396->524, contact 396->540, terms
+  424->512, privacy 468->520, app 668->588. cls 0 everywhere but index at 1280 (main 0/0.005/0, branch 0.005 x3).
+  About and contact at 1280 came out over the rule (limit 486) in this run, at a width where no element uses the new
+  rules (`.cv-auto` applies up to 439 px; contact.html has none). Re-run at 1280 in the opposite order (`--widths 1280`,
+  branch first, then main): every page within the rule, tbt 0 on all 36, median lcp index 420->460, about 420->400,
+  contact 472->512, terms 620->500, privacy 440->404, app 680->628; index cls again 0.005 on every branch load (main 0
+  x3), which points to drift in the first run, not the change. Index at 1280 read 0.005 on 1 of main's 6 loads too.
+  First-screen budgets on the branch, same runner on time-first-screen's connection (`--cpu 1 --rtt 150 --mbps 1.6
+  /index.html /golsz-app.html`; the runner now prints `boot` and `mounted`), ms, 390 | 1280: home lcp 484/484/476 |
+  568/556/520 (<= 3000); app boot 265/189/292 | 189/306/186 (<= 2500); mounted 1120/1117/1104 | 1126/1095/1118
+  (<= 5000); cls 0 on all 12 (<= 0.10). UNVERIFIED: a real phone (the 4x slowdown is Chrome's emulation), Safari and
+  Firefox (not run), the production CDN (Vercel's edge, its compression and latency), and the web fonts (no internet:
+  Google Fonts never arrived, so every page was drawn in the fallback font).
 - **The first screen holds still (layout shift, 2026-11-10, AVA job 199).** Budget: layout shift (CLS) <= 0.10 on
   either page. AVA's speed check measured 0.23 on `/golsz-app.html` at phone size. Cause: the web fonts were only
   found when the app mounted (the `@import` in `CSS`), so the sign-up screen was drawn in the fallback font and

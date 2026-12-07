@@ -5,49 +5,37 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-Frontend engineer (AVA job 294, t2 attempt 2: About answers a tap within 300 ms), 2026-12-07. t1 (QA agent) the same day.
+QA agent (AVA job 294, t3: nothing else on the site got slower), 2026-12-07. t1 (QA agent), t2 (Frontend engineer) the same day.
 Before: QA agent and Frontend engineer (job 235, phone finish line), 2026-11-16..18; Claude Code (job 216), 2026-11-14.
 
 ## Current Branch
 `ava/294-make-about-html-answer-taps-sooner-while` (from main 23c7c5d); diff this job against main.
 
 ## Last Completed Work
-- **Job 294 t2: /about.html** (attempt 2). `about.html` loads `js/main.js` with `defer`; up to 439 px wide its 8 sections
-  after the hero carry `.cv-auto` (content-visibility: auto; contain-intrinsic-size: auto var(--cv-height)), each with
-  its own `--cv-height` = its content height at 390 px (attempt 1's generic 900 px made the page shrink while
-  scrolling). `initAnchorLanding()` adds `.cv-drawn` before anchor jumps. `tools/check-about-anchors.cjs --scroll`
-  scrolls in 300 px wheel steps and prints `heightChanges`, reveal opacities, `heights`, `cvHeights`, shots. Suite
-  `test_about_responsive_load.cjs` (52); nine broken copies (defer removed, class on the hero, one --cv-height removed,
-  the intrinsic-size line removed, a generic 900px, no media query, #how-it-works id removed, class in the header,
-  initAnchorLanding call removed) each failed it.
-- **t2 figures** (HeadlessChrome/141.0.7390.37; repo or `git show abafd9e` copy served by python3 -m http.server):
-  - full scroll, `node tools/check-about-anchors.cjs <port> --no-sandbox --scroll --shots DIR`, scrollHeight px:
-    unchanged 390 8299 constant, 1280 6389 constant; 900 px stand-ins 390 10756->8299, 1280 9828->6389 (5-6 changes);
-    final 390 8298->8299 (one 1 px change), 1280 6389 constant; final 360 8355->8568, 430 8214->8122 (widest step
-    131 and 50). Reveals: 15/15 shown at both widths, mid-fade readings 18/14 (unchanged 16/14), none still at 0 at 390
-    after its pause; 1 at 1280 before and after. doc 390/390, 1280/1280. Shots: the nine 1280 ones byte-identical to
-    the unchanged page; 390 ones differ by tens of bytes, same picture (scout pair looked at, 1 px offset at most).
-  - nav clicks (same tool, no --scroll): Product, How it works, About land at top 0 at 390 and 1280.
-  - `node tools/run-speed-chrome.cjs --no-sandbox --runs 3 /about.html`, back to back, ms: unchanged 390 tbt 0/0/0 lcp
-    728/444/568, 1280 tbt 0/0/0 lcp 420/468/448; final 390 tbt 0/0/0 lcp 492/428/428, 1280 tbt 0/0/0 lcp 492/400/548;
-    cls 0 all. Earlier final run: 390 lcp 452/464/484, 1280 516/520/452. `--tap --widths 390`: tbt 0/0/0, tapMs
-    60/7/7 (menu opened all 3). 1280 now has no .cv-auto at all, so its LCP gap to t1's 388/416/400 is noise.
-- **Job 294 t1** (tools only): `tools/_blocking-time.cjs`, tbt on `time-first-screen.cjs` timing lines, the runner;
-  suites `test_blocking_time.cjs` (16), `test_time_first_screen.cjs` (34). t1 baseline, ms: /about.html 390 fcp
-  700/464/412, tbt 0/0/0, longest 289/101/55; /index.html 390 fcp 592/412/472, tbt 0/0/0, longest 93/56/93; both
-  pages 1280 fcp 408-580, tbt 0; lcp (6837aba) /about.html 390 764/404/512, 1280 388/416/400; /index.html 390
-  544/576/556, 1280 532/448/488; cls 0 except 0.005 (index 1280). `--busy=400 --widths 390 /about.html`: tbt 355/351/351, fail.
-- **t1's long task, by kind** (`--attribute --widths 390`, self ms): RecalculateStyles 8-29, Layout 13-22, Fonts 15-21,
-  Paint 8-11; `--late-font=1500` then read tbt 0/149/0, longest 380/173/483. `npm ci` empties node_modules/.cache.
-- **Not reproduced:** AVA's 641 ms. Here no long task runs more than 50 ms past FCP, so tbt is 0. UNVERIFIED why AVA's
-  check differs (it may get the real Google Fonts, which this offline Chrome never does, or throttle differently).
+- **Job 294 t3: nothing else got slower** (CLAUDE.md "Nothing else got slower" has the commands). origin/main (23c7c5d)
+  via `git archive` into `node_modules/.cache/t3-main` with this branch's `tools/`, vs the branch, back to back,
+  `run-speed-chrome.cjs --runs 3` on index, about, contact, terms, privacy, golsz-app (HeadlessChrome/141.0.7390.37).
+  tbt 0 on all 72 loads. Median lcp ms main->branch, 390 (4x CPU): index 500->528, about 496->464, contact 396->396,
+  terms 444->424, privacy 484->532, app 580->540; 1280: index 504->472, about 396->524, contact 396->540, terms
+  424->512, privacy 468->520, app 668->588; cls 0 except index 1280 (main 0/0.005/0, branch 0.005 x3). About and
+  contact at 1280 were over the rule (limit 486); re-run at 1280 branch first, then main: all within it, tbt 0, lcp
+  index 420->460, about 420->400, contact 472->512, terms 620->500, privacy 440->404, app 680->628; index cls 0->0.005.
+  Budgets (branch, `--cpu 1 --rtt 150 --mbps 1.6`), 390 | 1280: home lcp 484/484/476 | 568/556/520; app boot
+  265/189/292 | 189/306/186; mounted 1120/1117/1104 | 1126/1095/1118; cls 0. The runner now prints `boot`, `mounted`.
+- **Job 294 t2** (attempt 2): about.html `defer`s main.js; up to 439 px its 8 sections after the hero carry `.cv-auto`
+  with their own `--cv-height`; `initAnchorLanding()` adds `.cv-drawn` before anchor jumps. Figures (full scroll 390
+  8298->8299, 1280 6389 constant; nav clicks land at top 0; tbt 0/0/0 at both widths; `--tap` tapMs 60/7/7): CLAUDE.md
+  "About answers a tap while it loads", and `git show bb788b6:AI_HANDOFF.md` for every t2 figure.
+- **Job 294 t1** (tools only): `tools/_blocking-time.cjs`, tbt on timing lines, `tools/run-speed-chrome.cjs`; baseline
+  tbt 0 on /about.html and /index.html at both widths. AVA's 641 ms is NOT reproduced offline (UNVERIFIED why; AVA's
+  check may get the real Google Fonts, this Chrome never does). CLAUDE.md "Tap blocking time".
 - Job 235 (on main): CLAUDE.md § "The installed app fills an iPhone screen" and § "Every main step fits a 390px phone".
 
 ## Current Work
-Job 294 t1, t2 done. Next: t3 (nothing else got slower).
+Job 294 t1, t2, t3 done (t3 wrote this job's CHANGELOG.md entry). Next: security review, full regression run, final verification.
 
 ## Remaining Tasks
-- Job 294: t3, security review, full regression run, final verification.
+- Job 294: security review, full regression run, final verification.
 - Job 216, later: the card on a chat reopened from History; this week's other steps by name on Home (product question);
   wrap api/scout.js's prompt build (after the question is reserved) in the `try` that refunds it.
 - OWNER: the daily check-in covers Home right after "Build my plan" (skip it that day?); migration 165 NOT YET APPLIED;
@@ -60,11 +48,9 @@ Job 294 t1, t2 done. Next: t3 (nothing else got slower).
   in golsz-app.jsx, compiled to committed js/app.js + js/i18n/*.js. Migrations run by hand. Adults only.
 
 ## Latest Test / Build Status
-2026-12-07, t2 attempt 2, run here: about_responsive_load 52/52; legal_ (2 suites), marketing_fonts_nonblocking,
-static_cache_headers, geo_call_scope, first_screen_design, anchor_integrity, and every suite reading about.html,
-styles.css or main.js (cache_headers, commercial_polish, legal_pages_visible, pricing, time_first_screen) pass.
-AVA's `npm run check` and `npm test` passed on c95fd90 (all suites, about_responsive_load 52/52). Re-run here on
-c95fd90 through `$AVA_RUN`, `npm run check` printed "151/151 suites passed (7790 assertions)".
+2026-12-07, t3, through `$AVA_RUN` on bb788b6 plus this step's changes: `npm run check` printed "151/151 suites passed
+(7790 assertions)"; `node tests/run-all.cjs blocking_time` 16/16 and `about_responsive_load` 52/52 (run again after the
+last notes edit, with static_cache_headers, which reads CLAUDE.md). AVA's `npm run check` and `npm test` passed on c95fd90 (t2).
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
@@ -72,9 +58,9 @@ c95fd90 through `$AVA_RUN`, `npm run check` printed "151/151 suites passed (7790
 - UNVERIFIED (jobs 199, 216, 235): live Anthropic model and Supabase; real iOS Safari; golsz.com itself.
 
 ## Next Recommended Action
-t3: the same runner on /index.html, /contact.html, /privacy.html, /terms.html before vs after (3+ loads each, back to
-back). UNVERIFIED: that AVA's online check (real Google Fonts) now reads <= 300 ms (offline tbt was 0 before and after);
-the stand-ins with the real Archivo font (measured with the offline fallback font, so section heights may differ).
+Security review, full regression run, final verification. UNVERIFIED: that AVA's online check (real Google Fonts) now
+reads tbt <= 300 ms on /about.html (offline it was 0 before and after); a real phone, Safari, Firefox, the production
+CDN; the `--cv-height` stand-ins with the real Archivo font (measured with the offline fallback font).
 
 ---
 _How to update: overwrite the sections above (do not append a log); put the agent name
