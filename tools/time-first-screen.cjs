@@ -20,6 +20,15 @@
 //     bootText="Loading…" bootColor=rgb(...) bootOverflow=0|1 (page wider than the window) bootGone=1|0
 //   --lang=<code> saves golsz-lang first, as for a visitor who chose that language (fr reads "Chargement…").
 //   "-" means the page has no such moment (index.html has no #boot) or it never happened before the report.
+//   Every line also says how long the page could not answer a tap (AVA job 294):
+//     tbt=<ms> longest=<ms> longtasks=<n>  total blocking time from FCP to the report (the Lighthouse
+//              definition, arithmetic in tools/_blocking-time.cjs, injected from its source), the longest
+//              main-thread task of the load and how many tasks were over 50 ms. The report waits until no
+//              long task has run for QUIET_MS (5 s) after the page is done, at most QUIET_CAP_MS (15 s);
+//              tbtCapped=1 says it stopped at the cap. tools/run-speed-chrome.cjs adds a 4x slower CPU.
+//   --busy=<ms> is the POSITIVE CONTROL for tbt: one synchronous loop of <ms> runs right after FCP, so tbt
+//   must rise by about <ms> - 50 (the line then says busy=<ms>).
+//   Served with the timing script: /index.html, /about.html, /contact.html, /privacy.html, /terms.html, /golsz-app.html.
 //   --late-font=<ms> is the POSITIVE CONTROL for cls. A web font that arrives after the first screen is drawn
 //   redraws its text, and that is what moves a layout. A browser with no internet never gets the web font, so
 //   cls would read 0 whatever the layout does. With this flag the Google Fonts address (in the page and in
@@ -72,20 +81,25 @@ const path = require("path");
 const zlib = require("zlib");
 const crypto = require("crypto");
 const { LIBS, MIME, vendorFile } = require("./preview-public-passport.cjs");
+const { pageHelpersSource } = require("./_blocking-time.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 const DEFAULTS = { rttMs: 150, mbps: 1.6 };
 const BUDGETS = { homeLcpMs: 3000, appBootMs: 2500, appMountedMs: 5000, cls: 0.1 };
+// tbt: the report waits for this long without a long task after the page is done, and never longer than the cap.
+const QUIET_MS = 5000;
+const QUIET_CAP_MS = 15000;
 // --late-font: every Google Fonts stylesheet address, and what is served in its place.
 const FONT_SHEET_URL = /https:\/\/fonts\.googleapis\.com\/css2\?[^"')\s]+/g;
 const LATE_FONT_PATH = "/__late-font.css";
 const LATE_FONT_CSS = '@font-face{font-family:"Archivo";font-weight:100 900;font-stretch:62% 125%;src:local("Arial Narrow"),local("Courier New");}';
-const PAGES = new Set(["/index.html", "/golsz-app.html"]);
+const PAGES = new Set(["/index.html", "/about.html", "/contact.html", "/privacy.html", "/terms.html", "/golsz-app.html"]);
 const HOLD_MAX_MS = 40000;
 const GZIP_TYPES = /^(text\/|application\/json|image\/svg)/;
 
 // Runs first in <head>. Kept as a function so it is syntax-checked with this file, then serialised.
-function timingScript() {
+// cfg = { busyMs, quietMs, quietCapMs }; B = the helpers from tools/_blocking-time.cjs (pageHelpersSource()).
+function timingScript(cfg, B) {
   // Nothing reaches production: Supabase calls get an empty answer (a signed-out visitor has no session).
   var realFetch = window.fetch.bind(window);
   window.fetch = function (input, init) {
@@ -99,8 +113,19 @@ function timingScript() {
   function observe(type, onEntry) {
     try { new PerformanceObserver(function (list) { list.getEntries().forEach(onEntry); }).observe({ type: type, buffered: true }); } catch (e) { /* type unsupported */ }
   }
-  observe("paint", function (e) { if (e.name === "first-contentful-paint") t.fcp = e.startTime; });
+  observe("paint", function (e) {
+    if (e.name !== "first-contentful-paint") return;
+    t.fcp = e.startTime;
+    // --busy: the positive control for tbt, one synchronous loop right after FCP.
+    if (cfg.busyMs) setTimeout(function () { var s = performance.now(); while (performance.now() - s < cfg.busyMs) { /* busy */ } }, 0);
+  });
   observe("largest-contentful-paint", function (e) { t.lcp = e.startTime; });
+  // Main-thread tasks over 50 ms, for tbt (see tools/_blocking-time.cjs).
+  var tasks = [], lastTaskEnd = 0, capped = false;
+  observe("longtask", function (e) {
+    tasks.push({ start: e.startTime, duration: e.duration });
+    lastTaskEnd = Math.max(lastTaskEnd, e.startTime + e.duration);
+  });
   var cls = 0, shifted = [];
   observe("layout-shift", function (e) {
     if (e.hadRecentInput) return;
@@ -140,8 +165,24 @@ function timingScript() {
     sent = true;
     var out = { page: location.pathname, width: window.innerWidth, cls: Math.round(cls * 1000) / 1000, shifted: shifted };
     Object.keys(t).forEach(function (k) { out[k] = t[k] === null ? null : Math.round(t[k]); });
+    var tbt = B.totalBlockingTime(tasks, t.fcp, performance.now());
+    out.tbt = tbt === null ? null : Math.round(tbt);
+    out.longest = Math.round(B.longestTask(tasks));
+    out.longtasks = tasks.length;
+    out.tbtCapped = capped;
+    out.busy = cfg.busyMs || 0;
     if (seen) { out.seen = seen; seen.gone = t.mounted !== null && !document.querySelector("#boot .m"); }
     try { navigator.sendBeacon("/__timing", JSON.stringify(out)); } catch (e) { /* ignore */ }
+  }
+  // The page is done: report once no long task has run for cfg.quietMs, or at cfg.quietCapMs.
+  function whenQuiet() {
+    var doneAt = performance.now();
+    (function poll() {
+      var now = performance.now();
+      if (now - Math.max(doneAt, lastTaskEnd) >= cfg.quietMs) return send();
+      if (now - doneAt >= cfg.quietCapMs) { capped = true; return send(); }
+      setTimeout(poll, 250);
+    })();
   }
   function check() {
     var boot = document.getElementById("boot");
@@ -155,13 +196,13 @@ function timingScript() {
       }); });
     } else if (!boot && sawBoot && t.mounted === null) {
       t.mounted = performance.now();
-      afterFonts(send);
+      afterFonts(whenQuiet);
     }
   }
   new MutationObserver(check).observe(document, { childList: true, subtree: true });
   // A page without #boot is done once nothing new (resource, LCP candidate) has arrived for 1.5 s.
   var dcl = false, settle;
-  function bump() { if (sawBoot || sent || !dcl) return; clearTimeout(settle); settle = setTimeout(function () { afterFonts(send); }, 1500); }
+  function bump() { if (sawBoot || sent || !dcl) return; clearTimeout(settle); settle = setTimeout(function () { afterFonts(whenQuiet); }, 1500); }
   observe("resource", bump);
   observe("largest-contentful-paint", bump);
   document.addEventListener("DOMContentLoaded", function () { dcl = true; bump(); });
@@ -169,8 +210,10 @@ function timingScript() {
 }
 
 // Adds the timing script to the copy and points the CDN libraries at /__vendor/<n>.js. `resolve(i, version)`
-// returns { sha384 } of the local copy so integrity is kept exactly when it still holds. Pure: no I/O.
-function buildPage(html, resolve) {
+// returns { sha384 } of the local copy so integrity is kept exactly when it still holds. `opts.busyMs` is
+// --busy. Pure: no I/O.
+function buildPage(html, resolve, opts) {
+  const cfg = { busyMs: (opts && opts.busyMs) || 0, quietMs: QUIET_MS, quietCapMs: QUIET_CAP_MS };
   const files = {};
   LIBS.forEach((lib, i) => {
     html = html.replace(new RegExp('<script src="https://[^"]*' + lib.cdn.source + '"([^>]*)></script>'), (tag, version, rest) => {
@@ -183,7 +226,7 @@ function buildPage(html, resolve) {
   });
   // The async /__hold script keeps the load event pending until the report is sent: a browser tool that
   // closes the page at "load" would otherwise leave before the app has mounted.
-  const tag = '<script async src="/__hold"></script><script>(' + timingScript.toString() + ")();</script>";
+  const tag = '<script async src="/__hold"></script><script>(' + timingScript.toString() + ")(" + JSON.stringify(cfg) + "," + pageHelpersSource() + ");</script>";
   return { html: html.replace(/<head[^>]*>/i, (m) => m + tag), files };
 }
 
@@ -240,7 +283,8 @@ function makeHandler(opts) {
           const m = JSON.parse(body), v = (x) => (typeof x === "number" ? x : "-");
           const b = m.seen ? ` bootText=${JSON.stringify(m.seen.text)} bootColor=${String(m.seen.color).replace(/\s/g, "")} bootOverflow=${m.seen.overflow ? 1 : 0} bootGone=${m.seen.gone ? 1 : 0}` : "";
           const moved = Array.isArray(m.shifted) && m.shifted.length ? ` shifted=${JSON.stringify(m.shifted)}` : "";
-          console.log(`timing page=${m.page} width=${m.width} fcp=${v(m.fcp)} lcp=${v(m.lcp)} boot=${v(m.boot)} mounted=${v(m.mounted)} cls=${v(m.cls)}${moved}${b}`);
+          const blocking = ` tbt=${v(m.tbt)} longest=${v(m.longest)} longtasks=${v(m.longtasks)}${m.tbtCapped ? " tbtCapped=1" : ""}${m.busy ? " busy=" + m.busy : ""}`;
+          console.log(`timing page=${m.page} width=${m.width} fcp=${v(m.fcp)} lcp=${v(m.lcp)} boot=${v(m.boot)} mounted=${v(m.mounted)} cls=${v(m.cls)}${blocking}${moved}${b}`);
         } catch (e) { /* malformed beacon */ }
         res.writeHead(204).end();
         release();
@@ -269,7 +313,7 @@ function makeHandler(opts) {
       const type = MIME[path.extname(file)] || "application/octet-stream";
       if (opts.lateFontMs !== undefined && (PAGES.has(rel) || rel === "/js/app.js")) buf = Buffer.from(lateFont(buf.toString("utf8"), ++lateFontCount));
       if (!PAGES.has(rel)) return respond(req, res, 200, type, buf);
-      const built = buildPage(buf.toString("utf8"), (i, version) => { const r = resolveFromCache(i, version); vendorFiles["/__vendor/" + i + ".js"] = r.file; return r; });
+      const built = buildPage(buf.toString("utf8"), (i, version) => { const r = resolveFromCache(i, version); vendorFiles["/__vendor/" + i + ".js"] = r.file; return r; }, opts);
       // --theme=light: the page's own head script reads this key, as for a visitor who chose light.
       // --lang=<code>: likewise for golsz-lang, which the boot line and the app read.
       const saves = (opts.light ? 'localStorage.setItem("golsz-theme","light");' : "") + (opts.lang ? 'localStorage.setItem("golsz-lang","' + opts.lang + '");' : "");
@@ -288,6 +332,8 @@ function parseArgs(argv, env) {
     if (lang) { opts.lang = lang[1]; return; }
     const late = /^--late-font=(\d+)$/.exec(a);
     if (late) { opts.lateFontMs = Number(late[1]); return; }
+    const busy = /^--busy=(\d+)$/.exec(a);
+    if (busy) { opts.busyMs = Number(busy[1]); return; }
     const flag = /^--(rtt|mbps)=(\d+(?:\.\d+)?)$/.exec(a);
     if (flag) opts[flag[1] === "rtt" ? "rttMs" : "mbps"] = Number(flag[2]);
     else if (/^\d+$/.test(a)) opts.port = Number(a);
@@ -301,4 +347,4 @@ if (require.main === module) {
   server.listen(opts.port, "127.0.0.1", () => console.log(`First-screen timing on http://127.0.0.1:${server.address().port} (rtt ${opts.rttMs} ms, ${opts.mbps} Mbps)`));
 }
 
-module.exports = { buildPage, parseArgs, lateFont, DEFAULTS, BUDGETS, LATE_FONT_PATH };
+module.exports = { buildPage, parseArgs, lateFont, DEFAULTS, BUDGETS, LATE_FONT_PATH, QUIET_MS, QUIET_CAP_MS };

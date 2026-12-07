@@ -5,52 +5,41 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-QA agent (AVA job 235, t4: the recorded run now also taps the header notification bell in both modes), 2026-11-18.
-Before: QA agent (t4-r3-3, t4-r3-2, t4-r3-1, t3), Frontend engineer (t2, t1), 2026-11-16..18; Claude Code (job 216), 2026-11-14.
+QA agent (AVA job 294, t1: measure how long a page cannot answer a tap), 2026-12-07.
+Before: QA agent and Frontend engineer (job 235, phone finish line), 2026-11-16..18; Claude Code (job 216), 2026-11-14.
 
 ## Current Branch
-`ava/235-every-step-works-comfortably-on-a-phone-` (from origin/main fc303bb); diff this job against origin/main.
+`ava/294-make-about-html-answer-taps-sooner-while` (from main 23c7c5d); diff this job against main.
 
 ## Last Completed Work
-- **Job 235 t4: the installed app fills a 390x844 iPhone screen** (CLAUDE.md § "The installed app fills an iPhone
-  screen"). `tests/test_installed_fullscreen.cjs` (38; 10/10 mutants failed), `tools/record-installed-fullscreen.cjs`,
-  verdict `tools/_installed-fullscreen.cjs` + `tests/test_installed_fullscreen_verdict.cjs` (42). No app code changed.
-- **Run 2026-11-18.** `"$AVA_RUN" --timeout 240 bash -c 'node tools/record-installed-fullscreen.cjs --no-sandbox [--theme
-  light]'`, run in t4-r3-2, t4-r3-3 and again in t4 with the bell tap (both themes 28 s, exit 0). Dark and light the same
-  (HeadlessChrome/141.0.7390.37, iPhone iOS 17.5 UA, insets 47/34):
-  - `standalone` pass: isStandaloneDisplay true (matchMedia false, navigator.standalone true); inner 390x844, doc
-    390/390, root and shell 844/844; env 47/34; headerPadTop 59, navPadBottom 46; underTopInset [] of 14 checked.
-  - control (label at top 8px, header padding 12px): failed on both (padding < 47px inset; 9 items under it), then passed.
-  - `tab` pass: isStandaloneDisplay false; env 0/0; paddings 12/12; doc 390/390; root and shell 844/844; 16 checked.
-  - Screenshots opened: `node_modules/.cache/installed-fullscreen/1-standalone-390x844-{dark,light}.png` (59px top band),
-    `4-browser-tab-bell-390x844-dark.png` (the install-first message box sits inside the 390px screen).
-- **Chrome 141 emulation:** supported `Emulation.setDeviceMetricsOverride` (mobile), `setUserAgentOverride` (iPhone),
-  `setSafeAreaInsetsOverride` (env() 47/34). `Emulation.setEmulatedMedia` display-mode=standalone is accepted but NOT
-  applied, so the tool sets `navigator.standalone=true` via `Page.addScriptToEvaluateOnNewDocument` and prints that.
-- **Push, installed vs tab:** installed iPhone -> requestPermission, register /sw.js, subscribe
-  (`tests/test_pwa_install_ios.cjs` lines 137-145, `tests/test_installed_fullscreen.cjs`); Safari tab ->
-  `IOS_NEEDS_HOMESCREEN` first, shown as `notif_ios_homescreen` (en/fr/es/el). `tools/record-ios-install-notice.cjs`
-  (real SettingsButton + guard, iOS UA): installMessageShown true, genericErrorShown false, calls [], RESULT: PASS.
-  Chrome (t4, the run above, dark and light): the header bell tapped on the real compiled app, push calls stand-ins
-  (`notifyVerdict`): installed -> [requestPermission, register /sw.js, subscribe userVisibleOnly=true keyBytes=65], bell
-  on, no message; tab -> install-first message, calls [], bell off; forced isIOSDevice() false: verdict failed (control).
-- **UNVERIFIED (t4):** real iOS Safari; a real iPhone "Add to Home Screen" and launch; real notch and home-indicator
-  insets (47/34 are an iPhone 14's, emulated); status-bar styling (`black-translucent`: clock and battery over the page,
-  which is cream in the light theme; readability unchecked); a real permission prompt and Apple's Web Push service (the
-  run's push calls are stand-ins); web fonts (no internet).
-- **t3:** `tools/check-phone-main-path.cjs` (+ `_phone-measure.cjs`, `test_phone_main_path.cjs` 23), 2026-11-16, 390x844
-  dark/light: all 7 main-path steps doc 390/390, 0 past the edge, 0 clipped; a 2000px bar flipped pass -> fail -> pass.
-- **t2:** translated `aria-label`s on five Passport/Scout icon buttons; `test_a11y_three_screens.cjs` (52);
-  `tools/record-a11y-focus.cjs` (390, 1280): Home/Passport/Scout focus shows a solid 2px gold :focus-visible outline.
-- **t1:** manifest 192/512px icons; `notifErrorText` shared by the new header `NotificationBell` and `SettingsButton`;
-  `test_pwa_install_ios.cjs` (60). Job 216 is on origin/main; its runs: CLAUDE.md § "Recorded run 2026-11-14 (t6)".
+- **Job 294 t1: blocking time (tbt) is measured.** `tools/_blocking-time.cjs` (pure: `totalBlockingTime`, `longestTask`,
+  `blockingVerdict`, injected into the page from source), `tools/time-first-screen.cjs` (longtask observer; every
+  `timing` line has `tbt= longest= longtasks=`; `--busy=<ms>` control; about/contact/privacy/terms now served with the
+  script), runner `tools/run-speed-chrome.cjs` (CDP pipe, Playwright headless shell, 390x844 at 4x CPU, 1280x800,
+  165 ms / 9 Mbps, `--runs`, `--budget`, `--attribute`, `--late-font`). Suites: `test_blocking_time.cjs` (16; all 14
+  broken copies under node_modules/.cache/bt-mutants failed it), `test_time_first_screen.cjs` (34).
+- **Baseline 2026-12-07, today's code** (`"$AVA_RUN" --timeout 540 node tools/run-speed-chrome.cjs --no-sandbox /about.html
+  /index.html`, HeadlessChrome/141.0.7390.37, 3 runs each; ms):
+  - /about.html 390 4x CPU: fcp 700/464/412, tbt 0/0/0, longest 289/101/55, longtasks 2/1/1
+  - /index.html 390 4x CPU: fcp 592/412/472, tbt 0/0/0, longest 93/56/93, longtasks 1/1/1
+  - /about.html and /index.html 1280: fcp 408-580, tbt 0, longtasks 0; cls 0 everywhere but one 0.005 (index 1280)
+  - `--busy=400 --widths 390 /about.html`: tbt 355/351/351, verdict fail (positive control), exit 1.
+  - Noise: a later single load (`--runs 1 /about.html`, final runner file) read tbt 201 at 390 (fcp 1452, 3 long
+    tasks, longest 289; pass) and a 168 ms task at 1280 (tbt 0). Compare runs on a quiet machine, 3+ loads each.
+- **What the phone's long task is made of** (`--attribute --widths 390 /about.html`, self ms inside long tasks): one
+  55-99 ms task, adding 0 after FCP: RecalculateStyles 8-29, Layout 13-22, Fonts 15-21 (FontCache::GetFontPlatformData),
+  Paint 8-11. With `--late-font=1500` (a stand-in font arriving after FCP): tbt 0/149/0, longest 380/173/483, lcp
+  ~2 s; run 2 had 320 ms of script (FunctionCall) and 94 ms of ResourceFetcher::requestResource inside long tasks.
+  Raw lines: node_modules/.cache/speed-run/*.jsonl (not committed).
+- **Not reproduced:** AVA's 641 ms. Here no long task runs more than 50 ms past FCP, so tbt is 0. UNVERIFIED why AVA's
+  check differs (it may get the real Google Fonts, which this offline Chrome never does, or throttle differently).
+- Job 235 (on main): CLAUDE.md § "The installed app fills an iPhone screen" and § "Every main step fits a 390px phone".
 
 ## Current Work
-Job 235's build steps (t1-t4) are done; CHANGELOG.md has the job's 2026-11-18 entry.
+Job 294 t1 done. Next: t2 (About page answers a tap within 300 ms), t3 (nothing else got slower).
 
 ## Remaining Tasks
-- Job 235: security review, full regression run, final verification. UNVERIFIED across the job: a real phone, Safari,
-  Firefox, Google Chrome (all runs: Chromium's headless shell), a screen reader, live Supabase rows, web fonts.
+- Job 294: t2, t3, security review, full regression run, final verification.
 - Job 216, later: the card on a chat reopened from History; this week's other steps by name on Home (product question);
   wrap api/scout.js's prompt build (after the question is reserved) in the `try` that refunds it.
 - OWNER: the daily check-in covers Home right after "Build my plan" (skip it that day?); migration 165 NOT YET APPLIED;
@@ -63,16 +52,18 @@ Job 235's build steps (t1-t4) are done; CHANGELOG.md has the job's 2026-11-18 en
   in golsz-app.jsx, compiled to committed js/app.js + js/i18n/*.js. Migrations run by hand. Adults only.
 
 ## Latest Test / Build Status
-2026-11-18, t4 (no app code, no compile), `TMPDIR=/private/tmp`: installed_fullscreen_verdict 42/42, installed_fullscreen
-38/38, pwa_install_ios 60/60, anchor_integrity 4/4, static_cache_headers 11/11. Full `npm run check` left to AVA's run.
+2026-12-07, t1 (tools and tests only, no app code): blocking_time 16/16, time_first_screen 34/34, static_cache_headers
+11/11, unpublish_internal 53/53; syntax step plus the three tool files OK. served_bundle could not run in this worktree
+(node_modules has no @babel: the install AVA lists as already failing). Full `npm run check` left to AVA's run.
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
   owner not enrolled. Signup has NO bot protection (CAPTCHA off). Preview `&today=` fixes Date.now: no FAILED on a stall.
-- UNVERIFIED (jobs 199, 216): live Anthropic model and Supabase; Scout's today card in fr/es/el; golsz.com itself.
+- UNVERIFIED (jobs 199, 216, 235): live Anthropic model and Supabase; real iOS Safari; golsz.com itself.
 
 ## Next Recommended Action
-AVA's security review, full regression run and final verification for job 235.
+t2: reproduce AVA's 641 ms first (try `--late-font`, `--cpu 6`, more runs), then cut the work in the About page's
+first long task; `--attribute` names it.
 
 ---
 _How to update: overwrite the sections above (do not append a log); put the agent name

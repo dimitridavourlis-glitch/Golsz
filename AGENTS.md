@@ -47,7 +47,8 @@ publish.** Full detail: CLAUDE.md § What this is; README.md.
   is not redrawn when they arrive; layout shift budget 0.10 (`time-first-screen.cjs` prints `cls=`, `--late-font=<ms>`
   is its positive control; CLAUDE.md "The first screen holds still").
   Speed budgets (simulated phone connection): home LCP 3000 ms, boot screen 2500 ms, first screen 5000 ms;
-  measure with `tools/time-first-screen.cjs` (CLAUDE.md "First-screen speed"). Real phone/cellular, signed-in
+  measure with `tools/time-first-screen.cjs` (CLAUDE.md "First-screen speed"). Tap blocking time (tbt) <= 300 ms on
+  a phone: `tools/run-speed-chrome.cjs` (4x CPU at 390, `--busy=400` control; CLAUDE.md "Tap blocking time"). Real phone/cellular, signed-in
   Home and production-edge CDN latency are UNVERIFIED.
 - Backend: Vercel serverless functions in `api/` and Supabase (Postgres + RLS, Auth, Realtime,
   Storage). Real Scout traffic goes through `api/scout.js`, which holds the AI key server-side.
@@ -61,7 +62,7 @@ publish.** Full detail: CLAUDE.md § What this is; README.md.
   `_app_source.cjs`: `appSource()`, the page with `golsz-app.jsx` put back where its block was, which is how suites
   read the app). `tools/`: the build scripts (`precompile`, `unpublish-internal`) and local preview and timing tools
   (`preview-public-passport`, `preview-targets`, `preview-onboarding`, `run-onboarding-chrome`, `time-first-screen`,
-  `time-pages`). `js/`: `main.js`, `landing.js`, and the generated, committed `app.js` and `i18n/{fr,es,el}.js`.
+  `run-speed-chrome`, `time-pages`). `js/`: `main.js`, `landing.js`, and the generated, committed `app.js` and `i18n/{fr,es,el}.js`.
 - `golsz-guard/`: Claude Code plugin, four skills of project rules. Other agents: read
   `golsz-guard/skills/*/SKILL.md` before Supabase writes, measurements, athlete-facing claims.
 - Repo root: `supabase-migration-NNN-*.sql`, `supabase-schema.sql`. `.github/workflows/`: CI.

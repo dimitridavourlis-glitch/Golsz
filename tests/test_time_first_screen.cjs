@@ -65,5 +65,19 @@ ok(fontUrls(lateFont(bundle, 8)).length === 0 && fontUrls(lateFont(before.home, 
 ok(late.length - fontUrls(before.app).length * (LATE_FONT_PATH + "?n=7").length === before.app.replace(/https:\/\/fonts\.googleapis\.com\/css2\?[^"')\s]+/g, "").length, "...and changes nothing else");
 ok(read("golsz-app.html") === before.app && read("js/app.js") === bundle, "the page and the bundle on disk are untouched by it");
 
+// Blocking time (AVA job 294): long tasks observed, the arithmetic injected from tools/_blocking-time.cjs,
+// the report held for a quiet window, and the --busy positive control.
+const { pageHelpersSource } = require("../tools/_blocking-time.cjs");
+const { QUIET_MS, QUIET_CAP_MS } = require("../tools/time-first-screen.cjs");
+ok(same.html.includes('observe("longtask"') && home.html.includes('observe("longtask"'), "timing script observes long tasks on both pages");
+ok(same.html.includes(pageHelpersSource()) && same.html.includes("B.totalBlockingTime(tasks, t.fcp, performance.now())"), "the page computes tbt with the injected helper source, from FCP to the report");
+ok(QUIET_MS === 5000 && QUIET_CAP_MS > QUIET_MS && QUIET_CAP_MS < 30000 && same.html.includes('"quietMs":5000'), "the report waits for 5 s without a long task, capped below the 30 s fallback");
+ok(!/afterFonts\(send\)/.test(same.html) && (same.html.match(/afterFonts\(whenQuiet\)/g) || []).length === 2, "both ways a page is done go through the quiet wait");
+ok(parseArgs(["--busy=400"], {}).busyMs === 400 && parseArgs([], {}).busyMs === undefined && parseArgs(["--busy=lots"], {}).busyMs === undefined, "--busy takes milliseconds and is off by default");
+ok(buildPage(before.home, matching, { busyMs: 400 }).html.includes('"busyMs":400') && same.html.includes('"busyMs":0'), "--busy reaches the served copy; without it the loop is off");
+const about = read("about.html");
+ok(buildPage(about, matching).html.includes("/__timing") && /"\/about\.html"/.test(header), "the About page is served with the timing script");
+ok(read("about.html") === about && !/__timing|longtask/.test(about), "about.html on disk is untouched");
+
 console.log(`\n${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);
