@@ -1181,6 +1181,34 @@ select {
   .reveal { opacity: 1; transform: none; transition: none; }
 }
 
+/* On a phone, sections below the first view are drawn when they come near
+   the screen. AVA's speed check measured 641 ms of blocking time on
+   about.html (390 px, 4x slower CPU); the likely cost is style, layout and
+   paint for the whole long page, done again when the web font arrives.
+   content-visibility: auto lets the browser skip a section until it nears
+   the viewport; until then the section counts as its stand-in height,
+   --cv-height, set on the section itself to its measured content height at
+   390 px (padding and border are added to it; tools/check-about-anchors.cjs
+   --scroll prints them as cvHeights), so the page's length barely changes as
+   each one is first drawn. `auto` keeps the real height
+   once drawn. Up to 439 px only (phones up to 430 px wide): the stand-ins fit
+   there, and wider screens draw every section as before. Never on the header
+   or the hero: the first view must always be drawn.
+   tests/test_about_responsive_load.cjs pins this. */
+@media (max-width: 439px) {
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto var(--cv-height);
+  }
+}
+/* A jump to an anchor is worked out from the heights above it, and a
+   stand-in that is off by even a few px moves the landing; js/main.js
+   (initAnchorLanding) adds this before any such jump, so every section is
+   drawn at its real height. */
+.cv-drawn .cv-auto {
+  content-visibility: visible;
+}
+
 /* ==========================================================================
    Page hero (inner pages)
    ========================================================================== */

@@ -5,52 +5,47 @@ GOLSZ (the owner calls it "GOLSZ 3"): AI sports-passport and pathway app, live a
 Stable facts and commands: AGENTS.md. Long form, authoritative: CLAUDE.md.
 
 ## Last Agent
-QA agent (AVA job 235, t4: the recorded run now also taps the header notification bell in both modes), 2026-11-18.
-Before: QA agent (t4-r3-3, t4-r3-2, t4-r3-1, t3), Frontend engineer (t2, t1), 2026-11-16..18; Claude Code (job 216), 2026-11-14.
+QA agent (AVA job 294, final verification), 2026-12-07. t1, t3 (QA agent), t2 (Frontend engineer) the same day.
+Before: QA agent and Frontend engineer (job 235, phone finish line), 2026-11-16..18; Claude Code (job 216), 2026-11-14.
 
 ## Current Branch
-`ava/235-every-step-works-comfortably-on-a-phone-` (from origin/main fc303bb); diff this job against origin/main.
+`ava/294-make-about-html-answer-taps-sooner-while` (from main 23c7c5d); diff this job against main.
 
 ## Last Completed Work
-- **Job 235 t4: the installed app fills a 390x844 iPhone screen** (CLAUDE.md § "The installed app fills an iPhone
-  screen"). `tests/test_installed_fullscreen.cjs` (38; 10/10 mutants failed), `tools/record-installed-fullscreen.cjs`,
-  verdict `tools/_installed-fullscreen.cjs` + `tests/test_installed_fullscreen_verdict.cjs` (42). No app code changed.
-- **Run 2026-11-18.** `"$AVA_RUN" --timeout 240 bash -c 'node tools/record-installed-fullscreen.cjs --no-sandbox [--theme
-  light]'`, run in t4-r3-2, t4-r3-3 and again in t4 with the bell tap (both themes 28 s, exit 0). Dark and light the same
-  (HeadlessChrome/141.0.7390.37, iPhone iOS 17.5 UA, insets 47/34):
-  - `standalone` pass: isStandaloneDisplay true (matchMedia false, navigator.standalone true); inner 390x844, doc
-    390/390, root and shell 844/844; env 47/34; headerPadTop 59, navPadBottom 46; underTopInset [] of 14 checked.
-  - control (label at top 8px, header padding 12px): failed on both (padding < 47px inset; 9 items under it), then passed.
-  - `tab` pass: isStandaloneDisplay false; env 0/0; paddings 12/12; doc 390/390; root and shell 844/844; 16 checked.
-  - Screenshots opened: `node_modules/.cache/installed-fullscreen/1-standalone-390x844-{dark,light}.png` (59px top band),
-    `4-browser-tab-bell-390x844-dark.png` (the install-first message box sits inside the 390px screen).
-- **Chrome 141 emulation:** supported `Emulation.setDeviceMetricsOverride` (mobile), `setUserAgentOverride` (iPhone),
-  `setSafeAreaInsetsOverride` (env() 47/34). `Emulation.setEmulatedMedia` display-mode=standalone is accepted but NOT
-  applied, so the tool sets `navigator.standalone=true` via `Page.addScriptToEvaluateOnNewDocument` and prints that.
-- **Push, installed vs tab:** installed iPhone -> requestPermission, register /sw.js, subscribe
-  (`tests/test_pwa_install_ios.cjs` lines 137-145, `tests/test_installed_fullscreen.cjs`); Safari tab ->
-  `IOS_NEEDS_HOMESCREEN` first, shown as `notif_ios_homescreen` (en/fr/es/el). `tools/record-ios-install-notice.cjs`
-  (real SettingsButton + guard, iOS UA): installMessageShown true, genericErrorShown false, calls [], RESULT: PASS.
-  Chrome (t4, the run above, dark and light): the header bell tapped on the real compiled app, push calls stand-ins
-  (`notifyVerdict`): installed -> [requestPermission, register /sw.js, subscribe userVisibleOnly=true keyBytes=65], bell
-  on, no message; tab -> install-first message, calls [], bell off; forced isIOSDevice() false: verdict failed (control).
-- **UNVERIFIED (t4):** real iOS Safari; a real iPhone "Add to Home Screen" and launch; real notch and home-indicator
-  insets (47/34 are an iPhone 14's, emulated); status-bar styling (`black-translucent`: clock and battery over the page,
-  which is cream in the light theme; readability unchecked); a real permission prompt and Apple's Web Push service (the
-  run's push calls are stand-ins); web fonts (no internet).
-- **t3:** `tools/check-phone-main-path.cjs` (+ `_phone-measure.cjs`, `test_phone_main_path.cjs` 23), 2026-11-16, 390x844
-  dark/light: all 7 main-path steps doc 390/390, 0 past the edge, 0 clipped; a 2000px bar flipped pass -> fail -> pass.
-- **t2:** translated `aria-label`s on five Passport/Scout icon buttons; `test_a11y_three_screens.cjs` (52);
-  `tools/record-a11y-focus.cjs` (390, 1280): Home/Passport/Scout focus shows a solid 2px gold :focus-visible outline.
-- **t1:** manifest 192/512px icons; `notifErrorText` shared by the new header `NotificationBell` and `SettingsButton`;
-  `test_pwa_install_ios.cjs` (60). Job 216 is on origin/main; its runs: CLAUDE.md § "Recorded run 2026-11-14 (t6)".
+- **Job 294 final verification.** CHANGELOG.md's third line no longer says contact loads as fast as before at desktop size
+  (t3 measured it slower there in both orders). On 0785011 + that line: `"$AVA_RUN" --timeout 300 node
+  tools/run-speed-chrome.cjs --no-sandbox --runs 3 --tap /about.html`: 390 (4x CPU) tbt 68/0/0, longest 237/113/89,
+  tapMs 267/38/8, lcp null (Chrome stops LCP at the tap; t2's `--tap` loads too); 1280 tbt 0/0/0, lcp 564/396/412; cls 0.
+  `$AVA_BROWSER --widths 375,1280`: about, about#trust, index, contact, terms, privacy loaded, 0 console errors, no
+  sideways scroll (failed: the Google Fonts stylesheet; index also /api/geo 404, no functions locally). about#trust at
+  375 with `--reduced-motion`, branch vs main (t3's copy): the same screen. A throwaway script (not kept) opened
+  about.html#<each of the 6 section ids> at 375 and 390 on both trees: top 0, every reveal in view faded in after 2.5 s.
+- **Job 294 t3: nothing else got slower** (CLAUDE.md "Nothing else got slower" has the commands). origin/main (23c7c5d)
+  via `git archive` into `node_modules/.cache/t3-main` with this branch's `tools/`, vs the branch, back to back,
+  `run-speed-chrome.cjs --runs 3` on index, about, contact, terms, privacy, golsz-app (HeadlessChrome/141.0.7390.37).
+  tbt 0 on all 72 loads. Median lcp ms main->branch, 390 (4x CPU): index 500->528, about 496->464, contact 396->396,
+  terms 444->424, privacy 484->532, app 580->540; 1280: index 504->472, about 396->524, contact 396->540, terms
+  424->512, privacy 468->520, app 668->588; cls 0 except index 1280 (main 0/0.005/0, branch 0.005 x3). About and
+  contact at 1280 were over the rule (limit 486); re-run at 1280 branch first, then main: all within it, tbt 0, lcp
+  index 420->460, about 420->400, contact 472->512, terms 620->500, privacy 440->404, app 680->628; index cls 0->0.005.
+  About reversed (drift); contact was slower on the branch in both orders (pooled, six loads each: 410 vs 520, over the
+  rule's 501), read as noise, UNVERIFIED with more loads (per-load lcp and why: CLAUDE.md "Nothing else got slower").
+  Budgets (branch, `--cpu 1 --rtt 150 --mbps 1.6`), 390 | 1280: home lcp 484/484/476 | 568/556/520; app boot
+  265/189/292 | 189/306/186; mounted 1120/1117/1104 | 1126/1095/1118; cls 0. The runner now prints `boot`, `mounted`.
+- **Job 294 t2** (attempt 2): about.html `defer`s main.js; up to 439 px its 8 sections after the hero carry `.cv-auto`
+  with their own `--cv-height`; `initAnchorLanding()` adds `.cv-drawn` before anchor jumps. Figures (full scroll 390
+  8298->8299, 1280 6389 constant; nav clicks land at top 0; tbt 0/0/0 at both widths; `--tap` tapMs 60/7/7): CLAUDE.md
+  "About answers a tap while it loads", and `git show bb788b6:AI_HANDOFF.md` for every t2 figure.
+- **Job 294 t1** (tools only): `tools/_blocking-time.cjs`, tbt on timing lines, `tools/run-speed-chrome.cjs`; baseline
+  tbt 0 on /about.html and /index.html at both widths. AVA's 641 ms is NOT reproduced offline (UNVERIFIED why; AVA's
+  check may get the real Google Fonts, this Chrome never does). CLAUDE.md "Tap blocking time".
+- Job 235 (on main): CLAUDE.md § "The installed app fills an iPhone screen" and § "Every main step fits a 390px phone".
 
 ## Current Work
-Job 235's build steps (t1-t4) are done; CHANGELOG.md has the job's 2026-11-18 entry.
+Job 294 done: t1, t2, t3, security review, regression run and final verification (CHANGELOG.md entry corrected).
 
 ## Remaining Tasks
-- Job 235: security review, full regression run, final verification. UNVERIFIED across the job: a real phone, Safari,
-  Firefox, Google Chrome (all runs: Chromium's headless shell), a screen reader, live Supabase rows, web fonts.
+- Job 294, later: contact.html at 1280, lcp main vs branch with more loads (pooled 410 vs 520 ms, cause unknown).
 - Job 216, later: the card on a chat reopened from History; this week's other steps by name on Home (product question);
   wrap api/scout.js's prompt build (after the question is reserved) in the `try` that refunds it.
 - OWNER: the daily check-in covers Home right after "Build my plan" (skip it that day?); migration 165 NOT YET APPLIED;
@@ -63,16 +58,19 @@ Job 235's build steps (t1-t4) are done; CHANGELOG.md has the job's 2026-11-18 en
   in golsz-app.jsx, compiled to committed js/app.js + js/i18n/*.js. Migrations run by hand. Adults only.
 
 ## Latest Test / Build Status
-2026-11-18, t4 (no app code, no compile), `TMPDIR=/private/tmp`: installed_fullscreen_verdict 42/42, installed_fullscreen
-38/38, pwa_install_ios 60/60, anchor_integrity 4/4, static_cache_headers 11/11. Full `npm run check` left to AVA's run.
+2026-12-07, final verification, through `$AVA_RUN` on 0785011 plus the CHANGELOG.md line: `npm run check` printed
+"151/151 suites passed (7790 assertions)", exit 0. AVA's `npm run check` and `npm test` passed on 0785011.
 
 ## Known Problems
 - health-alert runs every 2.1-7.5 h, not 15 min. Payments live, no real purchase; webhook secret unverified. Admin MFA:
   owner not enrolled. Signup has NO bot protection (CAPTCHA off). Preview `&today=` fixes Date.now: no FAILED on a stall.
-- UNVERIFIED (jobs 199, 216): live Anthropic model and Supabase; Scout's today card in fr/es/el; golsz.com itself.
+- UNVERIFIED (jobs 199, 216, 235): live Anthropic model and Supabase; real iOS Safari; golsz.com itself.
 
 ## Next Recommended Action
-AVA's security review, full regression run and final verification for job 235.
+Merge job 294. UNVERIFIED: that AVA's online check (real Google Fonts) now reads tbt <= 300 ms on /about.html (offline:
+0 in t1-t3's before/after runs, one other load 201 ms, 68/0/0 in the final run); that Chrome applied the full 4x slowdown (no reading measures it);
+a real phone, Safari, Firefox, the production CDN; the `--cv-height` stand-ins with the real Archivo font (measured with
+the offline fallback font).
 
 ---
 _How to update: overwrite the sections above (do not append a log); put the agent name

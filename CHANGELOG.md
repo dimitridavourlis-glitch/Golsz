@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-07
+
+- The About page no longer makes the page wait for its menu script, and on a phone it draws the sections further down only as you scroll toward them, so there is less for your phone to do while the page loads.
+- Links that jump to a part of the About page (the menu, the footer and the home page) still land at the top of that part.
+- Checked on a test copy of the site: on a slowed-down phone the About page's menu opened on the first tap while the page was still loading. The home, terms and privacy pages and the app's first screen loaded about as fast as before at phone and desktop sizes, and so did the contact page at phone size. At desktop size the contact page showed its main content later than before in both rounds of measurement, by about a tenth of a second overall; the cause is not yet known.
+
 ## 2026-11-18
 
 - A new bell at the top of the app turns notifications for messages and new followers on or off in one tap. On an iPhone in Safari it explains, as Settings does, that GOLSZ must be added to your Home Screen first (Share, then Add to Home Screen), instead of asking for permission.

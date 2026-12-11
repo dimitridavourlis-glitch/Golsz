@@ -110,6 +110,29 @@ Relevant commands:
   desktop, every field has a visible `<label>`, the chosen tab is a raised surface (gold is the submit button's),
   and no text is under 11px. `tests/test_first_screen_design.cjs` pins all of it; it cannot see pixels, so look
   again in a browser after a change (375 and 1280 px).
+- **About answers a tap while it loads (AVA job 294 t2, 2026-12-07).** Budget: blocking time (tbt) <= 300 ms on a
+  phone profile (390 px, 4x slower CPU). AVA's check read 641 ms on /about.html. Likely cause (641 ms not reproduced
+  offline; t1's `--attribute`: Fonts, Paint, Layout, styles): style, layout and paint of the whole long page on a slow
+  CPU, again when the web font arrives. Fix: `about.html` loads `js/main.js` with `defer`, and up to 439 px wide the
+  eight sections after the hero (never the header or hero) carry `.cv-auto` (`content-visibility: auto;
+  contain-intrinsic-size: auto var(--cv-height)`), so the browser skips them until they near the screen. Each section
+  sets its own `--cv-height`, its measured content height at 390 px (padding and border are added to it): a generic
+  900 px made the page 2,457 px too long at 390, and it shrank while scrolling (the scrollbar jumped). Wider screens
+  draw every section as before. After changing a section, serve the repo, run `node tools/check-about-anchors.cjs
+  <port> --no-sandbox --scroll --widths 390` and copy its `cvHeights` into `--cv-height` (`heightChanges` lists
+  every change of the page's length during a 300 px-step scroll). Anchor jumps are worked out
+  from the stand-ins (with 900 px ones, nav clicks landed 840-990 px off), so `initAnchorLanding()` adds `.cv-drawn` to
+  `<html>` (every section drawn) on arrival with a hash and on a click on a same-page `#` link. Who gets the saving:
+  loads without a hash (AVA's check, index.html's "See how it works", outside links). Every nav and footer link and
+  every index.html link into About except "See how it works" (#product, #scout, #how-it-works, #trust) carries a hash,
+  so those visits draw every section at DOMContentLoaded. The class brings paint containment, which clips a section's
+  overflow: check that before using it elsewhere.
+  Suite `tests/test_about_responsive_load.cjs`. Re-measure: `"$AVA_RUN" --timeout 300 node tools/run-speed-chrome.cjs
+  --no-sandbox --runs 3 /about.html` (`--tap` clicks `.nav-toggle` at DOMContentLoaded and adds `tapMs`;
+  `--late-font=1500`); `tools/check-about-anchors.cjs` clicks the nav links and prints where each section lands.
+  Offline, tbt was 0 before and after; AVA's 641 ms is not reproduced (`git show bb788b6:AI_HANDOFF.md` has figures).
+  A full scroll at 390 px changed the page's length by 1 px (360 and 430 px: by up to 131 and 50 px per step), at 1280
+  not at all. UNVERIFIED: the stand-ins with the real Archivo font (measured with the offline fallback font).
 - `index.html` is a single long page: How It Works, Features, and About are all sections on this one page
   (`#how-it-works`, `#features-section`, `#about-section`) rather than separate pages — an earlier
   consolidation collapsed a 5+ page site down to this plus Contact/Terms.
@@ -155,6 +178,46 @@ Relevant commands:
   1118/1152. Home page LCP 1068/468. Load average 3-6. Production had served the stripped page since 2026-10-21 (Vercel
   built it at deploy), so its own numbers should barely move: the gain is in the repo's page, which is what AVA's speed
   check measures.
+- **Tap blocking time (tbt, AVA job 294, 2026-12-07).** Budget: tbt <= 300 ms on a phone (the time a page cannot
+  answer a tap while it loads: each main-thread task over 50 ms adds its length minus 50 ms, from FCP on, the
+  Lighthouse definition). The arithmetic is `tools/_blocking-time.cjs` (suite `test_blocking_time.cjs`), injected into
+  the page from source by `tools/time-first-screen.cjs`, whose `timing` lines now end `tbt= longest= longtasks=`.
+  Measure with `node tools/run-speed-chrome.cjs --no-sandbox /about.html /index.html` (run it through `"$AVA_RUN"`):
+  390x844 at 4x slower CPU and 1280x800, 3 loads each, one JSON line per load with the verdict; `--busy=400` is the
+  positive control (it must fail), `--attribute` prints what the main thread did inside the long tasks. Baseline
+  2026-12-07: tbt 0 on both pages at both widths (`git show bb788b6:AI_HANDOFF.md` has the numbers); AVA's check had
+  measured 641 ms on /about.html, which this offline run does not reproduce (UNVERIFIED why). Readings are noisy (a
+  later single load of /about.html read 201 ms at 390); compare 3+ loads per setting on a quiet machine, before and
+  after back to back.
+- **Nothing else got slower (AVA job 294 t3, 2026-12-07).** t2 put `.cv-auto` in the shared `css/styles.css` and
+  `initAnchorLanding()` in the shared `js/main.js`, so six pages were measured on origin/main (23c7c5d) and on the
+  branch, one server per tree, back to back on one machine. Main's tree: `git archive origin/main | tar -x -C
+  node_modules/.cache/t3-main`, then this branch's `tools/` copied in, so only the pages differ. Per tree:
+  `"$AVA_RUN" --timeout 1500 node <tree>/tools/run-speed-chrome.cjs --no-sandbox --runs 3 /index.html /about.html
+  /contact.html /terms.html /privacy.html /golsz-app.html` (390 at 4x CPU, then 1280; 165 ms, 9 Mbps). Rule: the
+  branch's median tbt and lcp within 10% + 50 ms of main's, cls within 0.02. tbt was 0 on all 72 loads (/about.html
+  at 390 on the branch: 0/0/0). Median lcp, ms, main -> branch, 390: index 500->528, about 496->464, contact 396->396,
+  terms 444->424, privacy 484->532, app 580->540; 1280: index 504->472, about 396->524, contact 396->540, terms
+  424->512, privacy 468->520, app 668->588. cls 0 everywhere but index at 1280 (main 0/0.005/0, branch 0.005 x3).
+  About and contact at 1280 came out over the rule (limit 486) in this run. `.cv-auto` does not apply at 1280 (up to
+  439 px only; contact.html has no `.cv-auto` element), but about.html's `defer` and main.js's `initAnchorLanding()`
+  apply at every width. Re-run at 1280 in the opposite order (`--widths 1280`, branch first, then main): every page
+  within the rule, tbt 0 on all 36, median lcp index 420->460, about 420->400, contact 472->512, terms 620->500,
+  privacy 440->404, app 680->628, which points to drift in the first run for about.html (it reversed), not for
+  contact.html (slower on the branch in both orders). Per-load lcp at 1280, ms, first run and re-run: contact main
+  392/400/396 and 524/420/472, branch 444/564/540 and 504/512/528; about main 392/396/536 and 408/524/420, branch
+  568/524/412 and 548/400/396. Pooled over six loads per tree, median lcp main vs branch: contact 410 vs 520, over the
+  rule's 501; about 414 vs 468 (limit 505). Contact is read as noise, not drift: what it loads differs only by two
+  styles.css rules that match nothing there and main.js's `initAnchorLanding()`, which returns after one
+  `querySelector`, and the unchanged golsz-app.html differed by about 70 ms the other way (pooled 674 main vs 604
+  branch). UNVERIFIED with more loads. index.html at 1280 read cls 0.005 on 6 of 6 branch loads vs 1 of 6 on main: a
+  consistent, uninvestigated difference, within the 0.02 rule and the 0.10 budget.
+  First-screen budgets on the branch, same runner on time-first-screen's connection (`--cpu 1 --rtt 150 --mbps 1.6
+  /index.html /golsz-app.html`; the runner now prints `boot` and `mounted`), ms, 390 | 1280: home lcp 484/484/476 |
+  568/556/520 (<= 3000); app boot 265/189/292 | 189/306/186 (<= 2500); mounted 1120/1117/1104 | 1126/1095/1118
+  (<= 5000); cls 0 on all 12 (<= 0.10). UNVERIFIED: a real phone (the 4x slowdown is Chrome's emulation), Safari and
+  Firefox (not run), the production CDN (Vercel's edge, its compression and latency), and the web fonts (no internet:
+  Google Fonts never arrived, so every page was drawn in the fallback font).
 - **The first screen holds still (layout shift, 2026-11-10, AVA job 199).** Budget: layout shift (CLS) <= 0.10 on
   either page. AVA's speed check measured 0.23 on `/golsz-app.html` at phone size. Cause: the web fonts were only
   found when the app mounted (the `@import` in `CSS`), so the sign-up screen was drawn in the fallback font and
